@@ -1,7 +1,7 @@
 #!/bin/sh
 # Adam Nowhere v8.9 update bridge
 set -eu
-SCRIPT_VERSION="9.0"
+SCRIPT_VERSION="9.1"
 ACTION=${1:-}
 case "$ACTION" in
     --version|-V) printf 'nowhere-install.sh %s\n' "$SCRIPT_VERSION"; exit 0 ;;
@@ -25,7 +25,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --max-filesize 33554432 --max-time 120 \
-    -o "$work/$asset" "https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/$asset"
+    -o "$work/$asset" "https://github.com/siyep/nowhere-/releases/download/nowhereV9.1/$asset"
 (cd "$work" && printf '%s  %s\n' "$digest" "$asset" | sha256sum -c -)
 chmod 755 "$work/$asset"
-"$work/$asset" --tag nowhereV9.0 --install-dir /usr/local/bin -- "$@"
+"$work/$asset" --tag nowhereV9.1 --install-dir /usr/local/bin -- "$@"
