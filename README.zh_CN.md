@@ -77,7 +77,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 
 - **全面跟进 Nowhere `v3.6.1`（`TARGET_NW_VERSION="v3.6.1"`）**：
   - 对齐上游 `v3.6.0+` 默认 Morph 配置：Portal/Egress 向导、Egress URL 解析与 `adam apply` 默认档位均更新为 `grade=core` + `cipher=aes`。
-  - 服务端 URL（`portal://`、`vector://`、`egress://` 与 `nowhere fingerprint`）始终显式写出 `morph=1&grade=<grade>&cipher=<cipher>`，彻底避免跨越 `v3.5.x` / `v3.6.x` 时默认参数漂移；`nowhere://` 分享链接同步采用上游 `v3.6.0` 精简格式（省略默认 `morph=1`、`grade=core`、`cipher=aes` 与多余 `?`）。
+  - 服务端 URL（`portal://`、`vector://`、`egress://`、`nowhere fingerprint`）以及 `nowhere://` 分享链接、`anywhere://` 深链与二维码始终显式写出 `morph=1&grade=<grade>&cipher=<cipher>`（或 `morph=0`），彻底避免跨越 `v3.5.x` / `v3.6.x` 及新旧客户端时默认参数漂移。
   - 新增 `v3.6.0` 跨大版本安全护栏（UDP Socket Extension 线协议不兼容 + Morph 默认值切换）：自动更新禁止静默跨过 `v3.6.0`，交互式 `update` / `select-version` 会弹出对端确认，非交互升级需显式传入 `--peers-upgraded`，并补全中英双语 `v3.6.0` 与 `v3.6.1`（直连 UDP 每流 LRU 缓存）升级提示。
 - **Nowhere 稳定性与体验修复**：
   - 修复 `config.txt` 与 `adam config` 中 Morph Prelude 始终显示为空（`MORPH_TCP_PRELUDE_VALUE` / `MORPH_UDP_PRELUDE_VALUE`）的问题；常用运维命令提示按 `systemd` / OpenRC / 容器环境自适应，区分无 init 环境下的 `adam logs` 报错提示。

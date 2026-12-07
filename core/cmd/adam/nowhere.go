@@ -799,7 +799,7 @@ func printNowhereUpgradeNotes(out io.Writer, loc i18n.Localizer, previous, versi
 	}
 	if crossed("v3.6.0") {
 		fmt.Fprintln(out, loc.T("v3.6.0 破坏性变更：新增 UDP Socket Extension（多目标寻址 UDP Flow），UDP Request 与数据报线格式与 v3.5.x 不兼容；UDP 转发路径上的 Vector / Portal / Egress 须同步升级"))
-		fmt.Fprintln(out, loc.T("v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；分享链接省略默认值（net=tcp / morph=1 / grade=core / cipher=aes），保留旧配置须显式写 grade=full&cipher=chacha"))
+		fmt.Fprintln(out, loc.T("v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；所有服务端 URL 与分享链接/二维码均显式写出 grade 与 cipher，避免新旧客户端默认漂移"))
 	}
 	if crossed("v3.6.1") {
 		fmt.Fprintln(out, loc.T("v3.6.1 修复：Direct UDP 每条 Flow 缓存最多 64 条域名端口映射（LRU），修复 v3.6.0 逐包重复 DNS 查询回归，与 v3.6.0 互通"))

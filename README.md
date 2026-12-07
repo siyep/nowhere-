@@ -77,7 +77,7 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
 
 - **Nowhere `v3.6.1` Support & Protocol Alignment (`TARGET_NW_VERSION="v3.6.1"`)**:
   - Updated default Morph profile to `grade=core` + `cipher=aes` across Portal/Egress wizards, Egress URL parsing, and `adam apply`, matching upstream `v3.6.0+` defaults.
-  - Service URLs (`portal://`, `vector://`, `egress://`, `nowhere fingerprint`) now always emit explicit `morph=1&grade=<grade>&cipher=<cipher>` parameters so `v3.5.x` and `v3.6.x` peers never silently diverge, while `nowhere://` share links adopt the upstream `v3.6.0` compact format (omitting default `morph=1`, `grade=core`, `cipher=aes`, and redundant `?`).
+  - Service URLs (`portal://`, `vector://`, `egress://`, `nowhere fingerprint`), `nowhere://` share links, `anywhere://` deep links, and QR codes now always emit explicit `morph=1&grade=<grade>&cipher=<cipher>` (or `morph=0`) parameters so `v3.5.x`/`v3.6.x` peers and clients never silently diverge.
   - Added breaking-upgrade protection across the `v3.6.0` boundary (UDP Socket Extension wire format break and Morph default flip): automatic maintenance blocks silent upgrades from `< v3.6.0` to `>= v3.6.0`, interactive `update` / `select-version` prompt for peer confirmation, non-interactive upgrades require `--peers-upgraded`, and bilingual upgrade notes cover `v3.6.0` and `v3.6.1` (Direct UDP per-Flow LRU cache).
 - **Nowhere Reliability & UX Fixes**:
   - Fixed empty Morph Prelude display in `config.txt` and `adam config` (`MORPH_TCP_PRELUDE_VALUE` / `MORPH_UDP_PRELUDE_VALUE`), init-aware common command hints (`systemd` / OpenRC / container), and `adam logs` messaging without systemd/OpenRC.

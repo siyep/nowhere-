@@ -8,7 +8,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 )
 
-func TestRenderCompactShareLinksAndExplicitServiceURLs(t *testing.T) {
+func TestRenderExplicitShareLinksAndServiceURLs(t *testing.T) {
 	key := "0123456789abcdef0123456789abcdef"
 	host := "portal.example.invalid"
 	cfg := map[string]string{
@@ -32,16 +32,16 @@ func TestRenderCompactShareLinksAndExplicitServiceURLs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render tls=2 failed: %v", err)
 	}
-	// Default core+aes on tls=2 with matching host/domain omits query string entirely.
-	wantTCP := "nowhere://" + key + "@" + host + ":19666#Nowhere-" + host
+	// Share links must always emit explicit morph/grade/cipher to prevent client default drift.
+	wantTCP := "nowhere://" + key + "@" + host + ":19666?morph=1&grade=core&cipher=aes#Nowhere-" + host
 	if links.TCP != wantTCP {
-		t.Fatalf("compact TCP share link = %q, want %q", links.TCP, wantTCP)
+		t.Fatalf("TCP share link = %q, want %q", links.TCP, wantTCP)
 	}
-	wantUDP := "nowhere://" + key + "@" + host + ":19666?net=udp#Nowhere-" + host
+	wantUDP := "nowhere://" + key + "@" + host + ":19666?net=udp&morph=1&grade=core&cipher=aes#Nowhere-" + host
 	if links.UDP != wantUDP {
-		t.Fatalf("compact UDP share link = %q, want %q", links.UDP, wantUDP)
+		t.Fatalf("UDP share link = %q, want %q", links.UDP, wantUDP)
 	}
-	// Service URLs still carry explicit morph/grade/cipher.
+	// Service URLs carry the same explicit morph/grade/cipher.
 	if !strings.Contains(links.Vector, "morph=1&grade=core&cipher=aes") {
 		t.Fatalf("Vector URL must include explicit morph params, got %q", links.Vector)
 	}
@@ -49,7 +49,7 @@ func TestRenderCompactShareLinksAndExplicitServiceURLs(t *testing.T) {
 		t.Fatalf("Egress URL must include explicit morph params, got %q", links.Egress)
 	}
 
-	// Non-default grade=full & cipher=chacha appear in compact share link.
+	// Explicit grade=full & cipher=chacha appear in share link.
 	cfgFull := map[string]string{
 		"PUBLIC_HOST_VALUE":     host,
 		"DOMAIN_VALUE":          host,
@@ -70,8 +70,31 @@ func TestRenderCompactShareLinksAndExplicitServiceURLs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render full/chacha failed: %v", err)
 	}
-	if !strings.Contains(linksFull.TCP, "?grade=full&cipher=chacha#Nowhere-"+host) {
-		t.Fatalf("non-default TCP share link = %q, want ?grade=full&cipher=chacha", linksFull.TCP)
+	if !strings.Contains(linksFull.TCP, "?morph=1&grade=full&cipher=chacha#Nowhere-"+host) {
+		t.Fatalf("full/chacha TCP share link = %q, want ?morph=1&grade=full&cipher=chacha", linksFull.TCP)
+	}
+
+	// Morph disabled emits morph=0 explicitly.
+	cfgOff := map[string]string{
+		"PUBLIC_HOST_VALUE":     host,
+		"DOMAIN_VALUE":          host,
+		"PORT_VALUE":            "19666",
+		"NET_VALUE":             "tcp",
+		"TLS_MODE_VALUE":        "2",
+		"CRT_RUNTIME_VALUE":     "/etc/nowhere/certs/active/fullchain.pem",
+		"KEY_PEM_RUNTIME_VALUE": "/etc/nowhere/certs/active/privkey.pem",
+		"SHARED_KEY_VALUE":      key,
+		"MORPH_VALUE":           "0",
+	}
+	if err := portal.Prepare(cfgOff); err != nil {
+		t.Fatalf("Prepare morph=0 failed: %v", err)
+	}
+	linksOff, err := Render(cfgOff, host, "")
+	if err != nil {
+		t.Fatalf("Render morph=0 failed: %v", err)
+	}
+	if !strings.Contains(linksOff.TCP, "?morph=0#Nowhere-"+host) {
+		t.Fatalf("morph=0 TCP share link = %q, want ?morph=0", linksOff.TCP)
 	}
 }
 

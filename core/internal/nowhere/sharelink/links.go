@@ -146,7 +146,7 @@ func trust(values map[string]string, host, pin string) (string, error) {
 
 func shareTrustParams(values map[string]string, host, pin string) []string {
 	var params []string
-	if morph := portal.ShareMorphQuery(values); morph != "" {
+	if morph := portal.MorphQuery(values); morph != "" {
 		params = append(params, morph)
 	}
 	if values["TLS_MODE_VALUE"] == "2" {

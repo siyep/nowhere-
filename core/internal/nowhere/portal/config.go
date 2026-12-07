@@ -102,8 +102,9 @@ func Prepare(values map[string]string) error {
 	return nil
 }
 
-// MorphQuery returns explicit Morph query parameters for service URLs so v3.5.x
-// and v3.6.x peers never drift across the v3.6.0 default flip (full/chacha -> core/aes).
+// MorphQuery returns explicit Morph query parameters for all Portal, Vector, Egress,
+// fingerprint, and share-link URLs so peers never drift across the v3.6.0 default flip
+// (full/chacha -> core/aes).
 func MorphQuery(values map[string]string) string {
 	if values["MORPH_VALUE"] == "0" {
 		return "morph=0"
@@ -117,20 +118,4 @@ func MorphQuery(values map[string]string) string {
 		cipher = "aes"
 	}
 	return "morph=1&grade=" + grade + "&cipher=" + cipher
-}
-
-// ShareMorphQuery returns compact v3.6.0+ Morph parameters for nowhere:// share links,
-// omitting defaults (morph=1, grade=core, cipher=aes).
-func ShareMorphQuery(values map[string]string) string {
-	if values["MORPH_VALUE"] == "0" {
-		return "morph=0"
-	}
-	var parts []string
-	if values["MORPH_GRADE_VALUE"] == "full" {
-		parts = append(parts, "grade=full")
-	}
-	if values["MORPH_CIPHER_VALUE"] == "chacha" {
-		parts = append(parts, "cipher=chacha")
-	}
-	return strings.Join(parts, "&")
 }

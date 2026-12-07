@@ -40,7 +40,10 @@ func verifyAnywhereLinks(f *fixture, report string) []string {
 		equal(f, deep.Query().Get("link"), shares[i])
 	}
 	f.require(strings.Contains(shares[0], "net=udp"), "UDP link should identify its transport")
-	f.require(strings.Contains(shares[0], ":19667?") && (strings.Contains(shares[1], ":19666?") || strings.Contains(shares[1], ":19666#")), "share link ports do not match the listeners")
+	f.require(strings.Contains(shares[0], ":19667?") && strings.Contains(shares[1], ":19666?"), "share link ports do not match the listeners")
+	for _, share := range shares {
+		f.require(strings.Contains(share, "grade=") && strings.Contains(share, "cipher="), "share link must include explicit grade and cipher: "+share)
+	}
 	return shares
 }
 

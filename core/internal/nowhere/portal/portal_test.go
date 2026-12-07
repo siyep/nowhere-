@@ -43,26 +43,3 @@ func TestPrepareDefaultsAndExplicitMorphQuery(t *testing.T) {
 		t.Fatalf("BuildURL must explicitly include morph/grade/cipher, got %q", u)
 	}
 }
-
-func TestShareMorphQueryCompact(t *testing.T) {
-	cases := []struct {
-		morph, grade, cipher, want string
-	}{
-		{"1", "", "", ""},
-		{"1", "core", "aes", ""},
-		{"1", "full", "aes", "grade=full"},
-		{"1", "core", "chacha", "cipher=chacha"},
-		{"1", "full", "chacha", "grade=full&cipher=chacha"},
-		{"0", "core", "aes", "morph=0"},
-	}
-	for _, tc := range cases {
-		got := ShareMorphQuery(map[string]string{
-			"MORPH_VALUE":        tc.morph,
-			"MORPH_GRADE_VALUE":  tc.grade,
-			"MORPH_CIPHER_VALUE": tc.cipher,
-		})
-		if got != tc.want {
-			t.Errorf("ShareMorphQuery(%q, %q, %q) = %q, want %q", tc.morph, tc.grade, tc.cipher, got, tc.want)
-		}
-	}
-}
