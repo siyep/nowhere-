@@ -177,6 +177,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(nowhere.stdout, pin), "Nowhere install should print the TLS fingerprint")
 	report := f.read("/etc/nowhere/config.txt")
 	f.require(strings.Contains(nowhere.stdout, report), "install should print config.txt")
+	f.require(strings.Contains(report, "fade / fade") && strings.Contains(report, "NOW_MORPH_TCP_PRELUDE=fade NOW_MORPH_UDP_PRELUDE=fade"), "config.txt missing Morph Prelude values")
 	f.require(strings.Contains(report, "vector://") && strings.Contains(report, "egress://"), "missing client URLs")
 	nowhereLinks := verifyAnywhereLinks(f, report)
 	checked := verifyTerminalQR(t, f, nowhere.stdout, nowhereLinks)
@@ -554,7 +555,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(withoutPIN, "add the pin to egress.env later", "稍后需手动改 egress.env 补 pin")
 	expect(withoutPIN, "Cancelled", "已取消")
 	egressLink := findLink(report, "egress://")
-	badEgress := egressLink + "&grade=bad&cipher=bad&pin=bad&sni=%ZZ&dial=bad&dial4=%3a%3a1&dial6=192.0.2.1&rate=2147483648&etar=-1"
+	egressBase, egressQuery, _ := strings.Cut(egressLink, "?")
+	badEgress := egressBase + "?grade=bad&cipher=bad&pin=bad&sni=%ZZ&dial=bad&dial4=%3a%3a1&dial6=192.0.2.1&rate=2147483648&etar=-1&" + egressQuery
 	egress := f.terminal("y\n"+badEgress+"\n\n\ny\n\n\n", adam, "nowhere", "install-egress")
 	for _, warning := range []string{"grade", "cipher", "pin", "SNI", "dial", "dial4", "dial6"} {
 		f.require(strings.Contains(egress.stdout, "里的 "+warning) || strings.Contains(egress.stdout, " "+warning+" "), "missing Egress warning for "+warning)

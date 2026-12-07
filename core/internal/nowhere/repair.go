@@ -71,6 +71,9 @@ func Repair(ctx context.Context, control service.Controller, adam string) error 
 			prelude = "fade"
 		}
 		env = []string{"NOW_MORPH_TCP_PRELUDE=" + prelude, "NOW_MORPH_UDP_PRELUDE=" + prelude}
+		if value := values["EGRESS_HANDSHAKE_TIMEOUT"]; handshakeDuration.MatchString(value) {
+			env = append(env, "NOW_HANDSHAKE_TIMEOUT="+value)
+		}
 	} else {
 		if values["TLS_MODE_VALUE"] == "2" {
 			base := dir + "/certs"

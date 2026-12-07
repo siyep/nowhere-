@@ -93,7 +93,7 @@ func RenewPortalIfDue(ctx context.Context, ctl service.Controller) error {
 }
 
 func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string, force bool) error {
-	home, err := acmeHome()
+	home, program, err := AcmeInstalled()
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,6 @@ func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string,
 		(crt != nowDir+"/certs/fullchain.pem" || key != nowDir+"/certs/privkey.pem") {
 		return fmt.Errorf("invalid managed acme.sh certificate destinations")
 	}
-	program := filepath.Join(home, "acme.sh")
 	args := []string{"--home", home, "--renew", "-d", domain}
 	if force {
 		args = append(args, "--force")
@@ -118,6 +117,20 @@ func renewDNS(ctx context.Context, runner execx.Runner, domain, crt, key string,
 		}
 	}
 	return installDNS(ctx, runner, home, domain, crt, key, ecc)
+}
+
+// AcmeInstalled verifies that acme.sh exists and is executable under ACME_HOME.
+func AcmeInstalled() (string, string, error) {
+	home, err := acmeHome()
+	if err != nil {
+		return "", "", err
+	}
+	program := filepath.Join(home, "acme.sh")
+	info, err := os.Stat(program)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return "", "", fmt.Errorf("acme.sh is not installed at %s; install it first (curl https://get.acme.sh | sh -s email=you@example.com) or choose cloudflare-dns / letsencrypt-http", program)
+	}
+	return home, program, nil
 }
 
 func acmeHome() (string, error) {

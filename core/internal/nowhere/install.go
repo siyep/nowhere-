@@ -219,6 +219,12 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 			return "", fmt.Errorf("confirm legacy Portal peers are upgraded before crossing Nowhere v3.2.0")
 		}
 	}
+	if oldRole != "" && oldRole == options.Role && current != "" && !options.PeersUpgraded && parseErr == nil {
+		udpSocket, _ := netdl.ParseVersion("v3.6.0")
+		if installedVersion.Compare(udpSocket) < 0 && next.Compare(udpSocket) >= 0 {
+			return "", fmt.Errorf("confirm peers are ready before crossing Nowhere v3.6.0 (UDP wire format break and Morph defaults core/aes)")
+		}
+	}
 	if err := os.Mkdir(dir, 0o750); err != nil && !os.IsExist(err) {
 		return "", err
 	}
@@ -320,10 +326,22 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 	if ctl.Init != "none" {
 		started = true
 		if err := activate(ctx, ctl, expected); err != nil {
-			if options.Progress != nil {
-				return "", &InstallFieldError{Step: "activation", Err: err}
+			fallback := false
+			if name != "root" && isPrivilegeStartFailure(ctx, ctl, err) {
+				progress("低权用户启动受限（权限或端口能力不足），正在自动回退为 root 运行重试...")
+				if options.Role == "portal" && values["TLS_MODE_VALUE"] == "2" {
+					_, _ = cert.SyncCertCopy(values["CRT_VALUE"], values["KEY_PEM_VALUE"], activeCrt, activeKey, "root")
+				}
+				if protectFiles(0) == nil && writeUnit(ctl.Init, options.Adam, "root", 0, uriKey) == nil && activate(ctx, ctl, expected) == nil {
+					fallback = true
+				}
 			}
-			return "", err
+			if !fallback {
+				if options.Progress != nil {
+					return "", &InstallFieldError{Step: "activation", Err: err}
+				}
+				return "", err
+			}
 		}
 		if options.Role == "portal" {
 			progress("服务启动成功，且已确认端口正在监听")
@@ -566,4 +584,29 @@ func recoverService(ctx context.Context, ctl service.Controller, active, enabled
 		result = errors.Join(result, ctl.Control(ctx, "stop", "nowhere"))
 	}
 	return result
+}
+
+func isPrivilegeStartFailure(ctx context.Context, ctl service.Controller, startErr error) bool {
+	check := func(text string) bool {
+		lower := strings.ToLower(text)
+		for _, hint := range []string{
+			"permission denied", "operation not permitted", "cap_net_bind_service",
+			"status=217/user", "status=218/capabilities", "failed to bind",
+		} {
+			if strings.Contains(lower, hint) {
+				return true
+			}
+		}
+		return false
+	}
+	if startErr != nil && check(startErr.Error()) {
+		return true
+	}
+	if ctl.Init != "systemd" {
+		return false
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	out, _ := ctl.Runner.Output(probeCtx, "journalctl", "-u", "nowhere", "-n", "25", "--no-pager")
+	return check(string(out))
 }

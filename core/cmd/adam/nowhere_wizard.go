@@ -116,6 +116,9 @@ func (w *portalWizard) certificate() {
 		}
 	}
 	if method == "letsencrypt-dns" {
+		if _, _, acmeErr := acme.AcmeInstalled(); acmeErr != nil {
+			w.print("未检测到 acme.sh：请先安装 acme.sh（curl https://get.acme.sh | sh -s email=你的邮箱），或改选 Cloudflare DNS-01 / HTTP-01")
+		}
 		w.choose("DNS_API_VALUE", "DNS 服务商：", "dns_cf",
 			choice{"dns_cf", "Cloudflare"}, choice{"dns_dp", "DNSPod"}, choice{"dns_ali", "阿里云"},
 			choice{"custom", "其他 DNS 服务商（输入 acme.sh 插件名，凭证通过环境变量提供）"})
@@ -146,6 +149,8 @@ func (w *portalWizard) listeners() {
 		w.v["PORT_VALUE"] = w.v["TCP_PORT_VALUE"]
 	} else {
 		w.field("PORT_VALUE", "监听端口", "443", validPort, "端口不合法（1-65535）")
+		w.v["TCP_PORT_VALUE"] = w.v["PORT_VALUE"]
+		w.v["UDP_PORT_VALUE"] = w.v["PORT_VALUE"]
 		w.choose("NET_VALUE", "传输模式（决定端点路径，TCP 与 UDP 都能承载 TCP/UDP 业务流）：", "mix",
 			choice{"mix", "mix - TLS/TCP + QUIC/UDP 双栈（HOST:PORT，推荐）"},
 			choice{"tcp", "tcp - 仅 TLS/TCP（HOST/tcp:PORT）"},
@@ -204,12 +209,12 @@ func (w *portalWizard) security() {
 }
 
 func (w *portalWizard) morph() {
-	w.choose("MORPH_GRADE_VALUE", "Morph 档位 grade=（两端必须一致，无协商或回退）：", "full",
-		choice{"full", "full - 全量乱形（默认，兼容 v3.3.0 / v3.4.0）"},
-		choice{"core", "core - Core Morph 核心乱形（降低高负载开销，两端均须 ≥ v3.5.0）"})
-	w.choose("MORPH_CIPHER_VALUE", "Morph 掩码算法 cipher=（两端必须一致，无协商或回退）：", "chacha",
-		choice{"chacha", "chacha - ChaCha20-IETF（默认，兼容 v3.3.0 及以上）"},
-		choice{"aes", "aes - AES-128-CTR（支持 AES-NI / ARMv8 硬件加速，两端均须 ≥ v3.4.0）"})
+	w.choose("MORPH_GRADE_VALUE", "Morph 档位 grade=（两端必须一致，无协商或回退）：", "core",
+		choice{"full", "full - 全量乱形（兼容 v3.3.0 / v3.4.0）"},
+		choice{"core", "core - Core Morph 核心乱形（v3.6.0+ 默认，降低高负载开销，两端均须 ≥ v3.5.0）"})
+	w.choose("MORPH_CIPHER_VALUE", "Morph 掩码算法 cipher=（两端必须一致，无协商或回退）：", "aes",
+		choice{"chacha", "chacha - ChaCha20-IETF（兼容 v3.3.0 及以上）"},
+		choice{"aes", "aes - AES-128-CTR（v3.6.0+ 默认，支持 AES-NI / ARMv8 硬件加速，两端均须 ≥ v3.4.0）"})
 }
 
 func (w *portalWizard) outbound() {

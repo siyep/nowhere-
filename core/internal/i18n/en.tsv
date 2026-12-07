@@ -3123,3 +3123,20 @@ ipv6-only - 仅使用 IPv6	ipv6-only - Use only IPv6
 已保留非 Adam 安装的命令	Kept a command from another installation
 Adam 脚本已卸载	Adam uninstalled
 此操作需要 root 权限	This operation requires root privileges
+full - 全量乱形（兼容 v3.3.0 / v3.4.0）	full - Full Morph (compatible with v3.3.0 / v3.4.0)
+core - Core Morph 核心乱形（v3.6.0+ 默认，降低高负载开销，两端均须 ≥ v3.5.0）	core - Core Morph (default in v3.6.0+, reduces overhead under load; both ends need v3.5.0 or later)
+chacha - ChaCha20-IETF（兼容 v3.3.0 及以上）	chacha - ChaCha20-IETF (compatible with v3.3.0 and later)
+aes - AES-128-CTR（v3.6.0+ 默认，支持 AES-NI / ARMv8 硬件加速，两端均须 ≥ v3.4.0）	aes - AES-128-CTR (default in v3.6.0+, supports AES-NI / ARMv8; both ends need v3.4.0 or later)
+Morph 等级 [core/full]:\s	Morph grade [core/full]:\s
+Morph 加密方式 [aes/chacha]:\s	Morph cipher [aes/chacha]:\s
+连接串里的 grade 不合法（仅支持 full / core），已重置为 core	Invalid grade in the connection string (only full / core are supported); reset to core.
+连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 aes	Invalid cipher in the connection string (only chacha / aes are supported); reset to aes.
+未检测到 acme.sh：请先安装 acme.sh（curl https://get.acme.sh | sh -s email=你的邮箱），或改选 Cloudflare DNS-01 / HTTP-01	acme.sh not found. Install acme.sh first (curl https://get.acme.sh | sh -s email=you@example.com), or choose Cloudflare DNS-01 / HTTP-01.
+低权用户启动受限（权限或端口能力不足），正在自动回退为 root 运行重试...	Low-privilege startup was restricted (insufficient permissions or port capabilities); retrying as root...
+暂未获取到指纹，请在服务启动后运行 adam nowhere fingerprint 查看	Fingerprint is not available yet; run adam nowhere fingerprint after the service starts.
+本次升级会跨过 v3.6.0：UDP 线协议升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级 Vector / Portal / Egress）	This upgrade crosses v3.6.0: UDP wire framing changes to the multi-target UDP Socket Extension (incompatible with v3.5.x; upgrade Vector, Portal, and Egress together).
+同时 v3.6.0 起默认 Morph 改为 grade=core + cipher=aes；本工具会在升级时显式保留现有 nowhere.env 的 grade/cipher 配置，避免静默漂移	v3.6.0 also changes Morph defaults to grade=core + cipher=aes; Adam writes your existing grade/cipher explicitly into the Portal URL to prevent silent drift.
+v3.6.0 破坏性变更：新增 UDP Socket Extension（多目标寻址 UDP Flow），UDP Request 与数据报线格式与 v3.5.x 不兼容；UDP 转发路径上的 Vector / Portal / Egress 须同步升级	v3.6.0 breaking change: UDP Socket Extension adds multi-target UDP Flows whose UDP Request and datagram formats are incompatible with v3.5.x; upgrade Vector, Portal, and Egress together.
+v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；分享链接省略默认值（net=tcp / morph=1 / grade=core / cipher=aes），保留旧配置须显式写 grade=full&cipher=chacha	v3.6.0 default change: Morph defaults to grade=core + cipher=aes, and share links omit defaults (net=tcp, morph=1, grade=core, cipher=aes). Specify grade=full&cipher=chacha explicitly to keep legacy defaults.
+v3.6.1 修复：Direct UDP 每条 Flow 缓存最多 64 条域名端口映射（LRU），修复 v3.6.0 逐包重复 DNS 查询回归，与 v3.6.0 互通	v3.6.1 fix: Direct UDP caches up to 64 domain/port mappings per Flow (LRU), fixing the v3.6.0 per-packet DNS lookup regression; interoperates with v3.6.0.
+v3.6.0 起 UDP 线格式升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级对端），且默认 Morph 改为 grade=core + cipher=aes；v3.6.1 修复 Direct UDP 域名端点缓存。	Starting with v3.6.0, UDP uses the multi-target UDP Socket Extension (incompatible with v3.5.x; upgrade peers together) and Morph defaults to grade=core + cipher=aes; v3.6.1 caches Direct UDP domain endpoints.

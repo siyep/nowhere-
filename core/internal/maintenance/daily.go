@@ -81,9 +81,11 @@ func (m Manager) Daily(ctx context.Context) error {
 			m.log(ctx, "[daily] "+update.name+" updated to "+version)
 		}
 		if update.flag == "MAINT_NOWHERE_AUTO" && (version != "" || errors.Is(err, service.ErrRolledBack)) {
-			if notifier, err := LoadNotifier(NotifyPath); err == nil {
-				m.refreshPin(ctx, notifier, nw, oldPin)
+			notifier, nErr := LoadNotifier(NotifyPath)
+			if nErr != nil {
+				m.log(ctx, nErr.Error())
 			}
+			m.refreshPin(ctx, notifier, nw, oldPin)
 		}
 	}
 	if err := xray.Daily(ctx, m.Control); err != nil {

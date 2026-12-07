@@ -36,8 +36,8 @@ func Prelude(value string) string {
 func Prepare(values map[string]string) error {
 	defaults := map[string]string{
 		"TLS_MODE_VALUE": "1", "PORT_MODE_VALUE": "same", "PORT_VALUE": "443", "NET_VALUE": "mix",
-		"OUT_TYPE_VALUE": "direct", "MORPH_VALUE": "1", "MORPH_GRADE_VALUE": "full",
-		"MORPH_CIPHER_VALUE": "chacha", "MORPH_TCP_PRELUDE_VALUE": "fade", "MORPH_UDP_PRELUDE_VALUE": "fade",
+		"OUT_TYPE_VALUE": "direct", "MORPH_VALUE": "1", "MORPH_GRADE_VALUE": "core",
+		"MORPH_CIPHER_VALUE": "aes", "MORPH_TCP_PRELUDE_VALUE": "fade", "MORPH_UDP_PRELUDE_VALUE": "fade",
 		"HANDSHAKE_TIMEOUT_VALUE": "auto", "RATE_VALUE": "0", "ETAR_VALUE": "0",
 		"GENERATE_VECTOR_VALUE": "1", "VECTOR_CARRIER_VALUE": "tcp", "VECTOR_SOCKS_VALUE": "127.0.0.1:1080",
 		"EGRESS_CARRIER_VALUE": "udp",
@@ -102,16 +102,35 @@ func Prepare(values map[string]string) error {
 	return nil
 }
 
+// MorphQuery returns explicit Morph query parameters for service URLs so v3.5.x
+// and v3.6.x peers never drift across the v3.6.0 default flip (full/chacha -> core/aes).
 func MorphQuery(values map[string]string) string {
 	if values["MORPH_VALUE"] == "0" {
 		return "morph=0"
 	}
-	q := "morph=1"
-	if values["MORPH_GRADE_VALUE"] == "core" {
-		q += "&grade=core"
+	grade := values["MORPH_GRADE_VALUE"]
+	if grade != "full" && grade != "core" {
+		grade = "core"
 	}
-	if values["MORPH_CIPHER_VALUE"] == "aes" {
-		q += "&cipher=aes"
+	cipher := values["MORPH_CIPHER_VALUE"]
+	if cipher != "chacha" && cipher != "aes" {
+		cipher = "aes"
 	}
-	return q
+	return "morph=1&grade=" + grade + "&cipher=" + cipher
+}
+
+// ShareMorphQuery returns compact v3.6.0+ Morph parameters for nowhere:// share links,
+// omitting defaults (morph=1, grade=core, cipher=aes).
+func ShareMorphQuery(values map[string]string) string {
+	if values["MORPH_VALUE"] == "0" {
+		return "morph=0"
+	}
+	var parts []string
+	if values["MORPH_GRADE_VALUE"] == "full" {
+		parts = append(parts, "grade=full")
+	}
+	if values["MORPH_CIPHER_VALUE"] == "chacha" {
+		parts = append(parts, "cipher=chacha")
+	}
+	return strings.Join(parts, "&")
 }

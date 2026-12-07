@@ -30,8 +30,8 @@ func (g guide) repairEgressPaste(raw string) (string, egress.Connection, error) 
 		return err == nil
 	}
 	fields := []field{
-		{"grade", "连接串里的 grade 不合法（仅支持 full / core），已重置为 full", oneOf("full", "core")},
-		{"cipher", "连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 chacha", oneOf("chacha", "aes")},
+		{"grade", "连接串里的 grade 不合法（仅支持 full / core），已重置为 core", oneOf("full", "core")},
+		{"cipher", "连接串里的 cipher 不合法（仅支持 chacha / aes），已重置为 aes", oneOf("chacha", "aes")},
 		{"sni", "连接串里的 SNI 格式不合法，已忽略", config.IsSafeHost},
 		{"pin", "连接串里的 pin 不是 64 位小写十六进制，已忽略", func(s string) bool {
 			return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == ""
@@ -42,11 +42,13 @@ func (g guide) repairEgressPaste(raw string) (string, egress.Connection, error) 
 		{"rate", "连接串里的上行限速不合法，已重置为 0", rate},
 		{"etar", "连接串里的下行限速不合法，已重置为 0", rate},
 	}
-	// Decode each recognized value independently, so a bad escape does not discard the rest.
+	// Decode each recognized value independently; upstream Nowhere uses first recognized duplicate wins.
 	values := make(map[string]string)
 	for part := range strings.SplitSeq(query, "&") {
 		key, value, _ := strings.Cut(part, "=")
-		values[key] = value
+		if _, exists := values[key]; !exists {
+			values[key] = value
+		}
 	}
 	params := url.Values{}
 	if morph, ok := values["morph"]; ok {
@@ -65,6 +67,16 @@ func (g guide) repairEgressPaste(raw string) (string, egress.Connection, error) 
 	if params.Get("morph") == "0" {
 		params.Del("grade")
 		params.Del("cipher")
+	} else {
+		if params.Get("morph") == "" {
+			params.Set("morph", "1")
+		}
+		if params.Get("grade") == "" {
+			params.Set("grade", "core")
+		}
+		if params.Get("cipher") == "" {
+			params.Set("cipher", "aes")
+		}
 	}
 	if params.Get("dial4") != "" && params.Get("dial4") != "auto" || params.Get("dial6") != "" && params.Get("dial6") != "auto" {
 		params.Del("dial")

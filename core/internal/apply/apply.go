@@ -28,33 +28,37 @@ var profilePSK = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 var dnsPlugin = regexp.MustCompile(`^dns_[a-zA-Z0-9_]+$`)
 
 var allowedProfileKeys = map[string]bool{
-	"APPLY_LANG":                 true,
-	"APPLY_NOWHERE_ENABLE":       true,
-	"APPLY_NOWHERE_ROLE":         true,
-	"APPLY_NOWHERE_TLS_MODE":     true,
-	"APPLY_NOWHERE_CERT_METHOD":  true,
-	"APPLY_NOWHERE_DOMAIN":       true,
-	"APPLY_NOWHERE_EMAIL":        true,
-	"APPLY_NOWHERE_DNS_API":      true,
-	"APPLY_NOWHERE_PUBLIC_HOST":  true,
-	"APPLY_NOWHERE_PORT":         true,
-	"APPLY_NOWHERE_NET":          true,
-	"APPLY_NOWHERE_KEY":          true,
-	"APPLY_NOWHERE_CRT":          true,
-	"APPLY_NOWHERE_KEY_PEM":      true,
-	"APPLY_NOWHERE_MORPH":        true,
-	"APPLY_NOWHERE_MORPH_GRADE":  true,
-	"APPLY_NOWHERE_MORPH_CIPHER": true,
-	"APPLY_NOWHERE_OUT_TYPE":     true,
-	"APPLY_SNELL_ENABLE":         true,
-	"APPLY_SNELL_PORT":           true,
-	"APPLY_SNELL_PSK":            true,
-	"APPLY_SNELL_MODE":           true,
-	"APPLY_SNELL_DNS_PREF":       true,
-	"APPLY_MAINT_WATCHDOG":       true,
-	"APPLY_MAINT_SCRIPT_AUTO":    true,
-	"APPLY_MAINT_DAILY_RESTART":  true,
-	"APPLY_FIREWALL_SYNC":        true,
+	"APPLY_LANG":                      true,
+	"APPLY_NOWHERE_ENABLE":            true,
+	"APPLY_NOWHERE_ROLE":              true,
+	"APPLY_NOWHERE_TLS_MODE":          true,
+	"APPLY_NOWHERE_CERT_METHOD":       true,
+	"APPLY_NOWHERE_DOMAIN":            true,
+	"APPLY_NOWHERE_EMAIL":             true,
+	"APPLY_NOWHERE_DNS_API":           true,
+	"APPLY_NOWHERE_PUBLIC_HOST":       true,
+	"APPLY_NOWHERE_PORT":              true,
+	"APPLY_NOWHERE_NET":               true,
+	"APPLY_NOWHERE_KEY":               true,
+	"APPLY_NOWHERE_CRT":               true,
+	"APPLY_NOWHERE_KEY_PEM":           true,
+	"APPLY_NOWHERE_MORPH":             true,
+	"APPLY_NOWHERE_MORPH_GRADE":       true,
+	"APPLY_NOWHERE_MORPH_CIPHER":      true,
+	"APPLY_NOWHERE_TCP_PRELUDE":       true,
+	"APPLY_NOWHERE_UDP_PRELUDE":       true,
+	"APPLY_NOWHERE_HANDSHAKE_TIMEOUT": true,
+	"APPLY_NOWHERE_LISTEN_HOST":       true,
+	"APPLY_NOWHERE_OUT_TYPE":          true,
+	"APPLY_SNELL_ENABLE":              true,
+	"APPLY_SNELL_PORT":                true,
+	"APPLY_SNELL_PSK":                 true,
+	"APPLY_SNELL_MODE":                true,
+	"APPLY_SNELL_DNS_PREF":            true,
+	"APPLY_MAINT_WATCHDOG":            true,
+	"APPLY_MAINT_SCRIPT_AUTO":         true,
+	"APPLY_MAINT_DAILY_RESTART":       true,
+	"APPLY_FIREWALL_SYNC":             true,
 }
 
 // TargetPaths allows running Execute against real "/" or an isolated sandbox/test root.
@@ -160,13 +164,21 @@ func Validate(ctx context.Context, kv map[string]string, p TargetPaths) error {
 		if morphVal != "0" && morphVal != "1" {
 			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH %q", morphVal)
 		}
-		morphGrade := def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full")
+		morphGrade := def(kv["APPLY_NOWHERE_MORPH_GRADE"], "core")
 		if morphGrade != "full" && morphGrade != "core" {
 			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH_GRADE %q", morphGrade)
 		}
-		morphCipher := def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")
+		morphCipher := def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "aes")
 		if morphCipher != "chacha" && morphCipher != "aes" {
 			return fmt.Errorf("invalid APPLY_NOWHERE_MORPH_CIPHER %q", morphCipher)
+		}
+		for _, k := range []string{"APPLY_NOWHERE_TCP_PRELUDE", "APPLY_NOWHERE_UDP_PRELUDE"} {
+			if pv := kv[k]; pv != "" && pv != "fade" && pv != "full8" && pv != "low7" {
+				return fmt.Errorf("invalid %s %q", k, pv)
+			}
+		}
+		if ht := kv["APPLY_NOWHERE_HANDSHAKE_TIMEOUT"]; ht != "" && !portal.ValidTimeout(ht) {
+			return fmt.Errorf("invalid APPLY_NOWHERE_HANDSHAKE_TIMEOUT %q", ht)
 		}
 		var err error
 		nwPort, err = parsePort(def(kv["APPLY_NOWHERE_PORT"], "443"))
@@ -280,8 +292,8 @@ func Execute(ctx context.Context, runner execx.Runner, kv map[string]string, p T
 			def(kv["APPLY_NOWHERE_PORT"], "443"),
 			def(kv["APPLY_NOWHERE_NET"], "mix"),
 			def(kv["APPLY_NOWHERE_MORPH"], "1"),
-			def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full"),
-			def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha")))
+			def(kv["APPLY_NOWHERE_MORPH_GRADE"], "core"),
+			def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "aes")))
 	}
 	if kv["APPLY_SNELL_ENABLE"] == "1" {
 		actions = append(actions, fmt.Sprintf("snell port=%s/tcp mode=%s", kv["APPLY_SNELL_PORT"], def(kv["APPLY_SNELL_MODE"], "default")))
@@ -325,8 +337,8 @@ func stage(kv map[string]string, p TargetPaths, initB string) error {
 			if values["CERT_METHOD_VALUE"] != "manual" {
 				return fmt.Errorf("ACME issuance requires live apply")
 			}
-			values["CRT_RUNTIME_VALUE"] = filepath.Join(p.NowhereDir, "certs", "fullchain.pem")
-			values["KEY_PEM_RUNTIME_VALUE"] = filepath.Join(p.NowhereDir, "certs", "privkey.pem")
+			values["CRT_RUNTIME_VALUE"] = filepath.Join(p.NowhereDir, "certs", "active", "fullchain.pem")
+			values["KEY_PEM_RUNTIME_VALUE"] = filepath.Join(p.NowhereDir, "certs", "active", "privkey.pem")
 			if _, err := cert.SyncCertCopy(values["CRT_VALUE"], values["KEY_PEM_VALUE"], values["CRT_RUNTIME_VALUE"], values["KEY_PEM_RUNTIME_VALUE"], "nowhere"); err != nil {
 				return err
 			}
@@ -339,7 +351,15 @@ func stage(kv map[string]string, p TargetPaths, initB string) error {
 		if err := config.WriteSafeEnvAtomic(filepath.Join(p.NowhereDir, "nowhere.env"), values, 0o750, 0o600); err != nil {
 			return err
 		}
-		if err := config.WriteAtomic(filepath.Join(p.NowhereDir, "role"), []byte("portal\n"), 0o640); err != nil {
+		projected := map[string]string{"NOWHERE_PORTAL": uri}
+		if ht := values["HANDSHAKE_TIMEOUT_VALUE"]; ht != "" && ht != "auto" {
+			projected["NOW_HANDSHAKE_TIMEOUT"] = ht
+		}
+		runtimeEnv := filepath.Join(p.NowhereDir, ".service.env")
+		if err := config.WriteSafeEnvAtomic(runtimeEnv, projected, 0o750, 0o600); err != nil {
+			return err
+		}
+		if err := config.WriteAtomic(filepath.Join(p.NowhereDir, "role"), []byte("portal\n"), 0o644); err != nil {
 			return err
 		}
 		if initB != "systemd" {
@@ -351,7 +371,7 @@ func stage(kv map[string]string, p TargetPaths, initB string) error {
 			ExecStart:    p.NowhereBin + " ${NOWHERE_PORTAL}",
 			ReadWriteDir: p.NowhereDir,
 			NetBindCap:   true,
-			EnvFile:      filepath.Join(p.NowhereDir, "nowhere.env"),
+			EnvFile:      runtimeEnv,
 		}); err != nil {
 			return err
 		}

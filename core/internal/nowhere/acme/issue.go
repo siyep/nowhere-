@@ -88,11 +88,10 @@ func issueDNS(ctx context.Context, runner execx.Runner, domain, email, plugin st
 	if !dnsPlugin.MatchString(plugin) {
 		return fmt.Errorf("invalid acme.sh DNS plugin")
 	}
-	home, err := acmeHome()
+	home, program, err := AcmeInstalled()
 	if err != nil {
 		return err
 	}
-	program := filepath.Join(home, "acme.sh")
 	args := []string{"--home", home, "--issue", "--server", "letsencrypt",
 		"--accountemail", email, "--dns", plugin, "--keylength", "ec-256", "-d", domain}
 	if force {

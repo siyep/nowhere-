@@ -1,11 +1,11 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v9.0)
+# Adam VPS Manager (v9.1)
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.0](https://img.shields.io/badge/release-v9.0-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
+[![Release v9.1](https://img.shields.io/badge/release-v9.1-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.1)
 
-Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.5.0 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
+Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.6.1 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
 The interactive UI and CLI support both **Simplified Chinese** and **English** (`adam lang zh` / `adam lang en`, `adam --lang en ...`, or `ADAM_LANG=en adam`).
 
@@ -17,7 +17,7 @@ Run `sudo adam uninstall-script` in a terminal or choose **11) Uninstall Adam**.
 
 ## Quick Start & Upgrade
 
-### Install v9.0
+### Install v9.1
 
 Run this command in Bash as `root`. The installer automatically detects your architecture and verifies the bootstrap download against its pinned SHA-256 checksum.
 
@@ -30,13 +30,13 @@ The bootstrap verifies the core's published SHA-256, native ELF header, and embe
 <details>
 <summary>Manual download by architecture</summary>
 
-Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.0](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.0)
+Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.1](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.1)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.0/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.1/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.1/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.0
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.1
 ```
 
 </details>
@@ -49,9 +49,9 @@ sudo /tmp/adam-build/adam-bootstrap-linux-amd64 --from-local /tmp/adam-build/ada
 sudo adam menu
 ```
 
-### Upgrade from v8.9
+### Upgrade from v8.9 / v9.0
 
-On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu`. The transition script installs the verified v9.0 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
+On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.1 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
 
 The original v8.9 installer and checksum are available from the previous release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -72,6 +72,18 @@ Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for auto
 The XanMod kernel is `x86_64` only and cannot be used in container-based virtualization such as LXC or OpenVZ.
 
 ---
+
+## What's New in v9.1
+
+- **Nowhere `v3.6.1` Support & Protocol Alignment (`TARGET_NW_VERSION="v3.6.1"`)**:
+  - Updated default Morph profile to `grade=core` + `cipher=aes` across Portal/Egress wizards, Egress URL parsing, and `adam apply`, matching upstream `v3.6.0+` defaults.
+  - Service URLs (`portal://`, `vector://`, `egress://`, `nowhere fingerprint`) now always emit explicit `morph=1&grade=<grade>&cipher=<cipher>` parameters so `v3.5.x` and `v3.6.x` peers never silently diverge, while `nowhere://` share links adopt the upstream `v3.6.0` compact format (omitting default `morph=1`, `grade=core`, `cipher=aes`, and redundant `?`).
+  - Added breaking-upgrade protection across the `v3.6.0` boundary (UDP Socket Extension wire format break and Morph default flip): automatic maintenance blocks silent upgrades from `< v3.6.0` to `>= v3.6.0`, interactive `update` / `select-version` prompt for peer confirmation, non-interactive upgrades require `--peers-upgraded`, and bilingual upgrade notes cover `v3.6.0` and `v3.6.1` (Direct UDP per-Flow LRU cache).
+- **Nowhere Reliability & UX Fixes**:
+  - Fixed empty Morph Prelude display in `config.txt` and `adam config` (`MORPH_TCP_PRELUDE_VALUE` / `MORPH_UDP_PRELUDE_VALUE`), init-aware common command hints (`systemd` / OpenRC / container), and `adam logs` messaging without systemd/OpenRC.
+  - Fixed `backup` / `restore` archive validation to preserve `acme.sh` (`letsencrypt-dns`) certificates under `/etc/nowhere/certs/<domain>/*.pem`, and added an upfront `acme.sh` installation check with clear guidance in wizard and ACME flows.
+  - Fixed `adam nowhere-repair` on Egress to preserve `EGRESS_HANDSHAKE_TIMEOUT` as `NOW_HANDSHAKE_TIMEOUT`, and made `tls=1` share-link rendering degrade gracefully when the runtime TLS pin is temporarily missing (still printing available links with a warning).
+  - Fixed Egress URL parser and paste sanitizer to follow upstream "first recognized duplicate wins" semantics, fixed `adam doctor` false positives for `0640` `/etc/nowhere/.service.env` under OpenRC, added targeted root fallback for unprivileged bind failures, ensured daily maintenance always refreshes `tls=1` pin even without a notifier, and aligned `adam apply` (certificate reuse check, prelude/timeout/listen-host fields, and staging layout).
 
 ## What's New in v9.0
 
@@ -200,7 +212,7 @@ ADAM_CONTRACT_IMAGES="debian:12-slim rockylinux:9 alpine:3.22" go -C core test -
 
 ## Notes
 
-- **Nowhere v3.5.0 Morph compatibility**: Both peers (Portal, Vector, Egress, share links, and `nowhere fingerprint`) must configure the exact same `morph`, `grade` (`full` / `core`), and `cipher` (`chacha` / `aes`) — there is no negotiation or fallback. Enabling `cipher=aes` requires ≥ `v3.4.0` on both ends; enabling `grade=core` requires ≥ `v3.5.0` on both ends. Default `full` + `chacha` remains compatible with `v3.3.0` and `v3.4.0`.
+- **Nowhere v3.6.1 compatibility**: Both peers (Portal, Vector, Egress, share links, and `nowhere fingerprint`) must configure the exact same `morph`, `grade` (`core` default / `full`), and `cipher` (`aes` default / `chacha`) — there is no negotiation or fallback. Upstream `v3.6.0` introduced the UDP Socket Extension (breaking UDP wire compatibility with `v3.5.x` and earlier) and changed Morph defaults from `full` + `chacha` to `core` + `aes`; `v3.6.1` adds a per-Flow LRU cache for Direct UDP and interoperates with `v3.6.0`. Upgrade all peers together when crossing `v3.6.0`.
 - **REALITY client compatibility**: Recent Xray versions require clients to offer `X25519MLKEM768` in the handshake (and optional ML-DSA-65 `pqv` verification); older clients may time out. Use a modern Xray-core client or pin an older version during Xray installation.
 - **NTP Clock Sync**: REALITY enforces `"maxTimeDiff": 60000` (±60s). Check clock synchronization with `adam doctor`.
 - **Cloud security groups**: The script manages the local firewall (`ufw` / `firewalld`) only; open ports in your cloud provider's security group separately.

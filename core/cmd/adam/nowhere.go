@@ -22,6 +22,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/nowhere"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
+	"github.com/siyep/nowhere-/core/internal/nowhere/sharelink"
 	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
@@ -261,8 +262,8 @@ var portalFields = []portalField{
 	{"port-mode", "PORT_MODE_VALUE", "端口模式 [same/split]: "}, {"port", "PORT_VALUE", "监听端口 [443]: "},
 	{"tcp-port", "TCP_PORT_VALUE", "TCP 端口: "}, {"udp-port", "UDP_PORT_VALUE", "UDP 端口: "},
 	{"tcp-family", "TCP_FAMILY_VALUE", "TCP 地址族 [4/6/auto]: "}, {"udp-family", "UDP_FAMILY_VALUE", "UDP 地址族 [4/6/auto]: "},
-	{"morph", "MORPH_VALUE", "Morph [1/0]: "}, {"grade", "MORPH_GRADE_VALUE", "Morph 等级 [full/core]: "},
-	{"cipher", "MORPH_CIPHER_VALUE", "Morph 加密方式 [chacha/aes]: "},
+	{"morph", "MORPH_VALUE", "Morph [1/0]: "}, {"grade", "MORPH_GRADE_VALUE", "Morph 等级 [core/full]: "},
+	{"cipher", "MORPH_CIPHER_VALUE", "Morph 加密方式 [aes/chacha]: "},
 	{"tcp-prelude", "MORPH_TCP_PRELUDE_VALUE", "TCP 前导 [fade/full8/low7]: "},
 	{"udp-prelude", "MORPH_UDP_PRELUDE_VALUE", "UDP 前导 [fade/full8/low7]: "},
 	{"handshake-timeout", "HANDSHAKE_TIMEOUT_VALUE", "握手超时 [auto]: "},
@@ -498,6 +499,7 @@ func (n nowhereCLI) installEgress(ctx context.Context, adam string, args []strin
 	prelude := fs.String("prelude", "", "fade, low7 or full8")
 	timeout := fs.String("handshake-timeout", "", "handshake timeout")
 	fs.StringVar(&options.Tag, "tag", "", "official Nowhere version")
+	fs.BoolVar(&options.PeersUpgraded, "peers-upgraded", false, "confirm peers are ready for breaking upgrades")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -694,6 +696,13 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 				}
 				return err
 			}
+			have, fromErr := netdl.ParseVersion(current)
+			next, toErr := netdl.ParseVersion(options.Tag)
+			if fromErr == nil && toErr == nil && have.Major() == 3 && next.Major() == 3 {
+				if ok, err := confirmNowhereBreakingUpgrade(g, &options, have, next); err != nil || !ok {
+					return err
+				}
+			}
 		}
 	}
 	var review func(*nowhere.InstallOptions, string, string) (bool, error)
@@ -710,18 +719,8 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 					g.print("已经是最新版本，无需更新")
 					return false, nil
 				}
-				threshold, _ := netdl.ParseVersion("v3.2.0")
-				if have.Major() == 3 && next.Major() == 3 && nowhere.Role() == "portal" &&
-					have.Compare(threshold) < 0 && next.Compare(threshold) >= 0 {
-					g.print("本次升级会跨过 v3.2.0：此后 Portal 只接受带认证的 Morph TCP Prelude，仍在 v3.0.x 的 Vector/Egress/Anywhere（morph=1 + TLS/TCP）会连不上")
-					ok, err := g.confirm("对端已就绪，继续升级", false)
-					if err != nil || !ok {
-						if err == nil {
-							g.print("已取消")
-						}
-						return false, err
-					}
-					options.PeersUpgraded = true
+				if have.Major() == 3 && next.Major() == 3 {
+					return confirmNowhereBreakingUpgrade(g, options, have, next)
 				}
 			}
 			return true, nil
@@ -739,6 +738,35 @@ func (n nowhereCLI) update(ctx context.Context, action, adam string, args []stri
 		printNowhereUpgradeNotes(n.control.Runner.Err, n.loc, previous, version)
 	}
 	return err
+}
+
+func confirmNowhereBreakingUpgrade(g guide, options *nowhere.InstallOptions, have, next netdl.Version) (bool, error) {
+	v320, _ := netdl.ParseVersion("v3.2.0")
+	if nowhere.Role() == "portal" && have.Compare(v320) < 0 && next.Compare(v320) >= 0 {
+		g.print("本次升级会跨过 v3.2.0：此后 Portal 只接受带认证的 Morph TCP Prelude，仍在 v3.0.x 的 Vector/Egress/Anywhere（morph=1 + TLS/TCP）会连不上")
+		ok, err := g.confirm("对端已就绪，继续升级", false)
+		if err != nil || !ok {
+			if err == nil {
+				g.print("已取消")
+			}
+			return false, err
+		}
+		options.PeersUpgraded = true
+	}
+	v360, _ := netdl.ParseVersion("v3.6.0")
+	if have.Compare(v360) < 0 && next.Compare(v360) >= 0 {
+		g.print("本次升级会跨过 v3.6.0：UDP 线协议升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级 Vector / Portal / Egress）")
+		g.print("同时 v3.6.0 起默认 Morph 改为 grade=core + cipher=aes；本工具会在升级时显式保留现有 nowhere.env 的 grade/cipher 配置，避免静默漂移")
+		ok, err := g.confirm("对端已就绪，继续升级", false)
+		if err != nil || !ok {
+			if err == nil {
+				g.print("已取消")
+			}
+			return false, err
+		}
+		options.PeersUpgraded = true
+	}
+	return true, nil
 }
 
 func printNowhereUpgradeNotes(out io.Writer, loc i18n.Localizer, previous, version string) {
@@ -769,6 +797,13 @@ func printNowhereUpgradeNotes(out io.Writer, loc i18n.Localizer, previous, versi
 		fmt.Fprintln(out, loc.T("v3.5.0 新增：Morph 档位 grade=core（Core Morph 核心乱形，默认仍为 grade=full；两档均支持 chacha 与 aes）；默认 full + chacha 与 v3.4.0 / v3.3.0 互通，现有 URL / 密钥 / 证书不变"))
 		fmt.Fprintln(out, loc.T("v3.5.0 互通提醒：若启用 grade=core，两端（Portal / Vector / Egress / 分享链接 / nowhere fingerprint）必须均"), "≥", loc.T("v3.5.0 且使用完全相同的 grade 与 cipher，没有协商也没有回退"))
 	}
+	if crossed("v3.6.0") {
+		fmt.Fprintln(out, loc.T("v3.6.0 破坏性变更：新增 UDP Socket Extension（多目标寻址 UDP Flow），UDP Request 与数据报线格式与 v3.5.x 不兼容；UDP 转发路径上的 Vector / Portal / Egress 须同步升级"))
+		fmt.Fprintln(out, loc.T("v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；分享链接省略默认值（net=tcp / morph=1 / grade=core / cipher=aes），保留旧配置须显式写 grade=full&cipher=chacha"))
+	}
+	if crossed("v3.6.1") {
+		fmt.Fprintln(out, loc.T("v3.6.1 修复：Direct UDP 每条 Flow 缓存最多 64 条域名端口映射（LRU），修复 v3.6.0 逐包重复 DNS 查询回归，与 v3.6.0 互通"))
+	}
 }
 
 func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {
@@ -796,8 +831,12 @@ func (n nowhereCLI) showConfig(ctx context.Context, args []string) error {
 		return n.portalReport(ctx, firstValue(version, TargetNWVersion), false)
 	}
 	links, err := nowhere.Links(ctx, n.control.Init)
-	if err != nil {
+	missingPin := errors.Is(err, sharelink.ErrMissingPin)
+	if err != nil && !missingPin {
 		return err
+	}
+	if missingPin && n.control.Runner.Err != nil {
+		fmt.Fprintln(n.control.Runner.Err, err)
 	}
 	if len(args) > 0 {
 		return json.NewEncoder(n.out).Encode(links)

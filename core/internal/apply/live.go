@@ -33,7 +33,7 @@ func live(ctx context.Context, ctl service.Controller, paths TargetPaths, kv map
 		} else if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		_, err := nowhere.InstallLocked(ctx, ctl, nowhere.InstallOptions{Adam: adam, Role: "portal", Values: values})
+		_, err := nowhere.InstallLocked(ctx, ctl, nowhere.InstallOptions{Adam: adam, Role: "portal", Values: values, CheckCertificateReuse: true})
 		if err != nil {
 			return fmt.Errorf("Nowhere apply: %w", err)
 		}
@@ -116,14 +116,15 @@ func portalValues(kv map[string]string) map[string]string {
 	return map[string]string{
 		"DOMAIN_VALUE": kv["APPLY_NOWHERE_DOMAIN"], "PUBLIC_HOST_VALUE": def(kv["APPLY_NOWHERE_PUBLIC_HOST"], kv["APPLY_NOWHERE_DOMAIN"]),
 		"PORT_VALUE": strconv.Itoa(port), "TCP_PORT_VALUE": strconv.Itoa(port), "UDP_PORT_VALUE": strconv.Itoa(port),
-		"PORT_MODE_VALUE": "same", "LISTEN_HOST_VALUE": "", "TCP_FAMILY_VALUE": "", "UDP_FAMILY_VALUE": "",
+		"PORT_MODE_VALUE": "same", "LISTEN_HOST_VALUE": kv["APPLY_NOWHERE_LISTEN_HOST"], "TCP_FAMILY_VALUE": "", "UDP_FAMILY_VALUE": "",
 		"NET_VALUE": def(kv["APPLY_NOWHERE_NET"], "mix"), "TLS_MODE_VALUE": def(kv["APPLY_NOWHERE_TLS_MODE"], "1"),
 		"CERT_METHOD_VALUE": def(kv["APPLY_NOWHERE_CERT_METHOD"], "manual"), "CERT_EMAIL_VALUE": kv["APPLY_NOWHERE_EMAIL"],
 		"DNS_API_VALUE": kv["APPLY_NOWHERE_DNS_API"], "CRT_VALUE": kv["APPLY_NOWHERE_CRT"], "KEY_PEM_VALUE": kv["APPLY_NOWHERE_KEY_PEM"],
 		"SHARED_KEY_VALUE": kv["APPLY_NOWHERE_KEY"], "OUT_TYPE_VALUE": def(kv["APPLY_NOWHERE_OUT_TYPE"], "direct"),
-		"SOCKS_VALUE": "none", "MORPH_VALUE": def(kv["APPLY_NOWHERE_MORPH"], "1"), "MORPH_GRADE_VALUE": def(kv["APPLY_NOWHERE_MORPH_GRADE"], "full"),
-		"MORPH_CIPHER_VALUE": def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "chacha"), "MORPH_TCP_PRELUDE_VALUE": "fade", "MORPH_UDP_PRELUDE_VALUE": "fade",
-		"HANDSHAKE_TIMEOUT_VALUE": "auto", "DIAL_MODE_VALUE": "single", "DIAL_VALUE": "auto", "DIAL4_VALUE": "auto", "DIAL6_VALUE": "auto",
+		"SOCKS_VALUE": "none", "MORPH_VALUE": def(kv["APPLY_NOWHERE_MORPH"], "1"), "MORPH_GRADE_VALUE": def(kv["APPLY_NOWHERE_MORPH_GRADE"], "core"),
+		"MORPH_CIPHER_VALUE": def(kv["APPLY_NOWHERE_MORPH_CIPHER"], "aes"), "MORPH_TCP_PRELUDE_VALUE": def(kv["APPLY_NOWHERE_TCP_PRELUDE"], "fade"),
+		"MORPH_UDP_PRELUDE_VALUE": def(kv["APPLY_NOWHERE_UDP_PRELUDE"], "fade"),
+		"HANDSHAKE_TIMEOUT_VALUE": def(kv["APPLY_NOWHERE_HANDSHAKE_TIMEOUT"], "auto"), "DIAL_MODE_VALUE": "single", "DIAL_VALUE": "auto", "DIAL4_VALUE": "auto", "DIAL6_VALUE": "auto",
 		"RATE_VALUE": "0", "ETAR_VALUE": "0", "GENERATE_VECTOR_VALUE": "0", "GENERATE_EGRESS_VALUE": "0",
 		"VECTOR_CARRIER_VALUE": "tcp", "VECTOR_SOCKS_VALUE": "127.0.0.1:1080", "EGRESS_CARRIER_VALUE": "udp",
 		"EGRESS_DIAL_MODE_VALUE": "single", "EGRESS_DIAL_VALUE": "auto", "EGRESS_DIAL4_VALUE": "auto", "EGRESS_DIAL6_VALUE": "auto",

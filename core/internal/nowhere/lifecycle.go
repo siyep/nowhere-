@@ -250,7 +250,10 @@ func Status(ctx context.Context, ctl service.Controller) error {
 }
 
 func Logs(ctx context.Context, ctl service.Controller, follow bool) error {
-	if ctl.Init != "systemd" {
+	switch ctl.Init {
+	case "none":
+		return fmt.Errorf("Nowhere logs are unavailable without systemd or OpenRC")
+	case "openrc":
 		return fmt.Errorf("Nowhere logs are available through the host's OpenRC logger")
 	}
 	args := []string{"-u", "nowhere", "-n", "80", "--no-pager"}

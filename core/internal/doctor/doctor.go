@@ -95,7 +95,7 @@ func Collect(opts Options) Report {
 	cfInstalled := isExec(p("/usr/local/bin/cloudflared"))
 
 	role := "none"
-	if nwInstalled || fileExists(p("/etc/systemd/system/nowhere.service")) {
+	if nwInstalled || fileExists(p("/etc/systemd/system/nowhere.service")) || fileExists(p("/etc/init.d/nowhere")) {
 		if raw, err := os.ReadFile(p("/etc/nowhere/role")); err == nil {
 			r := strings.TrimSpace(string(raw))
 			if r == "portal" || r == "egress" {
@@ -111,9 +111,8 @@ func Collect(opts Options) Report {
 		xrNodes = len(matches)
 	}
 
-	permIssues := permissionIssues(p)
-
 	initB := service.DetectInit(os.Getenv("SVC_INIT_OVERRIDE"))
+	permIssues := permissionIssues(p, initB)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	control := service.Controller{Init: initB}
@@ -206,30 +205,38 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func permissionIssues(rooted func(string) string) []string {
+func permissionIssues(rooted func(string) string, initBackend string) []string {
 	const caddyData = "/var/lib/adam-caddy"
+	strict := []string{
+		"/etc/nowhere/nowhere.env", "/etc/nowhere/egress.env", "/etc/nowhere/tls-pin.txt",
+		"/etc/nowhere/config.txt", "/etc/nowhere/egress-config.txt", "/etc/nowhere/.install-draft.env",
+		"/etc/snell/adam-snell.env", "/etc/adam-xray/nodes",
+		"/etc/adam-xray/forward", "/etc/adam-xray/adam-xray.env", "/etc/adam-realm/rules",
+		caddyData, "/etc/adam-caddy/adam-caddy.env", "/etc/adam-cloudflared",
+		"/etc/adam-cloudflared/tunnel.env", "/etc/adam/maintain.env", "/etc/adam/notify.env",
+		"/var/log/adam-maintain.log", "/etc/cloudflare/credentials.ini",
+		"/etc/adam-xray/nodes/*.env", "/etc/adam-xray/forward/*.env",
+		"/etc/adam-realm/rules/*.env", "/etc/adam-caddy/sites/*.env",
+	}
+	groupReadable := []string{
+		"/etc/nowhere", "/etc/nowhere/certs", "/etc/snell", "/etc/snell/snell-server.conf",
+		"/etc/snell/ports", "/etc/adam-xray", "/etc/adam-xray/conf.d", "/etc/adam-xray/certs",
+		"/etc/adam-realm", "/etc/adam-realm/conf.d", "/etc/adam-caddy", "/etc/adam-caddy/sites",
+		"/etc/adam-caddy/Caddyfile", "/etc/snell/ports/*.conf", "/etc/nowhere/certs/*.pem",
+		"/etc/nowhere/certs/active/*.pem",
+	}
+	// OpenRC/none run-nowhere runs as the nowhere user and reads .service.env with 0640 root:nowhere.
+	if initBackend == "systemd" {
+		strict = append(strict, "/etc/nowhere/.service.env")
+	} else {
+		groupReadable = append(groupReadable, "/etc/nowhere/.service.env")
+	}
 	scopes := []struct {
 		mask  os.FileMode
 		paths []string
 	}{
-		{0o077, []string{
-			"/etc/nowhere/nowhere.env", "/etc/nowhere/egress.env", "/etc/nowhere/tls-pin.txt",
-			"/etc/nowhere/config.txt", "/etc/nowhere/egress-config.txt", "/etc/nowhere/.install-draft.env",
-			"/etc/nowhere/.service.env", "/etc/snell/adam-snell.env", "/etc/adam-xray/nodes",
-			"/etc/adam-xray/forward", "/etc/adam-xray/adam-xray.env", "/etc/adam-realm/rules",
-			caddyData, "/etc/adam-caddy/adam-caddy.env", "/etc/adam-cloudflared",
-			"/etc/adam-cloudflared/tunnel.env", "/etc/adam/maintain.env", "/etc/adam/notify.env",
-			"/var/log/adam-maintain.log", "/etc/cloudflare/credentials.ini",
-			"/etc/adam-xray/nodes/*.env", "/etc/adam-xray/forward/*.env",
-			"/etc/adam-realm/rules/*.env", "/etc/adam-caddy/sites/*.env",
-		}},
-		{0o027, []string{
-			"/etc/nowhere", "/etc/nowhere/certs", "/etc/snell", "/etc/snell/snell-server.conf",
-			"/etc/snell/ports", "/etc/adam-xray", "/etc/adam-xray/conf.d", "/etc/adam-xray/certs",
-			"/etc/adam-realm", "/etc/adam-realm/conf.d", "/etc/adam-caddy", "/etc/adam-caddy/sites",
-			"/etc/adam-caddy/Caddyfile", "/etc/snell/ports/*.conf", "/etc/nowhere/certs/*.pem",
-			"/etc/nowhere/certs/active/*.pem",
-		}},
+		{0o077, strict},
+		{0o027, groupReadable},
 	}
 	issues := make([]string, 0)
 	for _, scope := range scopes {

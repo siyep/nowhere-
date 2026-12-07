@@ -66,6 +66,10 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 	if role == "portal" && current.Compare(prelude) < 0 && next.Compare(prelude) >= 0 {
 		return "", fmt.Errorf("Nowhere Portal upgrades across v3.2.0 require upgrading its peers first")
 	}
+	udpSocket, _ := netdl.ParseVersion("v3.6.0")
+	if current.Compare(udpSocket) < 0 && next.Compare(udpSocket) >= 0 {
+		return "", fmt.Errorf("Nowhere upgrades across v3.6.0 change the UDP wire format and Morph defaults (core/aes); upgrade peers together manually")
+	}
 	required, err := minVersion(role)
 	if err != nil {
 		return "", err

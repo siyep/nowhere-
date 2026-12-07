@@ -26,8 +26,8 @@ import (
 )
 
 const (
-	CoreVersion     = "9.0-core"
-	TargetNWVersion = "v3.5.0"
+	CoreVersion     = "9.1-core"
+	TargetNWVersion = "v3.6.1"
 )
 
 type cliOpts struct {

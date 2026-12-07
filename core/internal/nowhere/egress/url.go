@@ -39,7 +39,7 @@ func Parse(raw string) (Connection, error) {
 	if !queryChars.MatchString(query) {
 		return Connection{}, invalid
 	}
-	result := Connection{Carrier: "udp", Morph: true, Grade: "full", Cipher: "chacha"}
+	result := Connection{Carrier: "udp", Morph: true, Grade: "core", Cipher: "aes"}
 	var port string
 	if host, tag, found := strings.Cut(endpoint, "/"); found {
 		match := transport.FindStringSubmatch(tag)
@@ -66,15 +66,16 @@ func Parse(raw string) (Connection, error) {
 	if err != nil {
 		return Connection{}, invalid
 	}
-	last := func(name string) string {
+	// Upstream Nowhere semantics: first recognized duplicate wins.
+	first := func(name string) string {
 		values := parts[name]
 		if len(values) == 0 {
 			return ""
 		}
-		return values[len(values)-1]
+		return values[0]
 	}
 	if parts.Has("morph") {
-		switch last("morph") {
+		switch first("morph") {
 		case "0":
 			result.Morph = false
 		case "1":
@@ -82,13 +83,13 @@ func Parse(raw string) (Connection, error) {
 			return Connection{}, invalid
 		}
 	}
-	if grade := last("grade"); grade != "" && result.Morph {
+	if grade := first("grade"); grade != "" && result.Morph {
 		if grade != "full" && grade != "core" {
 			return Connection{}, invalid
 		}
 		result.Grade = grade
 	}
-	if cipher := last("cipher"); cipher != "" && result.Morph {
+	if cipher := first("cipher"); cipher != "" && result.Morph {
 		if cipher != "chacha" && cipher != "aes" {
 			return Connection{}, invalid
 		}

@@ -27,7 +27,7 @@ var (
 	symDstRe              = regexp.MustCompile(`^\.\./\.\./archive/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.pem$`)
 
 	allowedDirs = []*regexp.Regexp{
-		regexp.MustCompile(`^etc/nowhere(/certs(/\.pair\.[A-Za-z0-9]{6})?)?$`),
+		regexp.MustCompile(`^etc/nowhere(/certs(/(\.pair\.[A-Za-z0-9]{6}|[A-Za-z0-9][A-Za-z0-9._-]*))?)?$`),
 		regexp.MustCompile(`^etc/snell(/ports)?$`),
 		regexp.MustCompile(`^etc/adam-xray(/(conf\.d|nodes|fwd|forward|certs(/[A-Za-z0-9._-]+)?))?$`),
 		regexp.MustCompile(`^etc/adam-realm(/(conf\.d|rules))?$`),
@@ -43,7 +43,7 @@ var (
 
 	allowedFiles = []*regexp.Regexp{
 		regexp.MustCompile(`^etc/nowhere/(nowhere\.env|egress\.env|role|version\.txt|prev-version\.txt|version\.previous\.txt|tls-pin\.txt|config\.txt|egress-config\.txt|\.install-draft\.env)$`),
-		regexp.MustCompile(`^etc/nowhere/certs/(\.pair\.[A-Za-z0-9]{6}/)?[A-Za-z0-9._-]+\.pem$`),
+		regexp.MustCompile(`^etc/nowhere/certs/((\.pair\.[A-Za-z0-9]{6}|[A-Za-z0-9][A-Za-z0-9._-]*)/)?[A-Za-z0-9._-]+\.pem$`),
 		regexp.MustCompile(`^etc/snell/(snell-server\.conf|adam-snell\.env|version\.txt)$`),
 		regexp.MustCompile(`^etc/snell/ports/[0-9]+\.conf$`),
 		regexp.MustCompile(`^etc/adam-xray/(config\.json|state\.env|adam-xray\.env|[A-Za-z0-9._-]+\.json)$`),

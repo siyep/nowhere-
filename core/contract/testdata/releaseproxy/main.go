@@ -35,7 +35,7 @@ const cloudflaredTag = "2026.88.1"
 const realmTag = "v2.99.7"
 const xrayTag = "v26.52.2"
 const snellTag = "v6.0.0b2"
-const nowhereTag = "v3.5.2"
+const nowhereTag = "v3.6.1"
 
 type asset struct {
 	Name   string `json:"name"`
@@ -265,7 +265,7 @@ func serve(dir string) error {
 			return err
 		}
 		name := "adam-core-linux-" + arch
-		tag := "nowhereV9.1"
+		tag := "nowhereV9.2"
 		digest := sha256.Sum256(data)
 		if os.Getenv("TEST_BAD_ADAM_DIGEST") == "1" {
 			digest[0] ^= 1

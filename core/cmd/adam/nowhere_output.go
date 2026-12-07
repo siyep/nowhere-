@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -44,8 +45,10 @@ func (n nowhereCLI) portalReport(ctx context.Context, version string, complete b
 	}
 	fmt.Fprint(n.out, report.String())
 	if linkErr != nil {
-		g.print("生成失败：未能获取到有效的连接参数，可稍后用 pz 重试")
-		if pin == "" && values["TLS_MODE_VALUE"] == "1" && (values["GENERATE_VECTOR_VALUE"] == "1" || values["GENERATE_EGRESS_VALUE"] == "1") {
+		if !errors.Is(linkErr, sharelink.ErrMissingPin) {
+			g.print("生成失败：未能获取到有效的连接参数，可稍后用 pz 重试")
+		}
+		if pin == "" && values["TLS_MODE_VALUE"] == "1" {
 			g.print("缺少自签证书指纹，无法生成可用的 Vector/Egress 连接串。请启动 Portal 后用 Nowhere 菜单 4 或 pz 重试。")
 		}
 	}
@@ -68,7 +71,11 @@ func (n nowhereCLI) portalReport(ctx context.Context, version string, complete b
 	fmt.Fprintln(n.out)
 	switch {
 	case pin == "":
-		g.print("暂未获取到指纹，可稍后运行: journalctl -u nowhere -n 100 | grep fingerprint")
+		if n.control.Init == "systemd" {
+			g.print("暂未获取到指纹，可稍后运行: journalctl -u nowhere -n 100 | grep fingerprint")
+		} else {
+			g.print("暂未获取到指纹，请在服务启动后运行 adam nowhere fingerprint 查看")
+		}
 	case values["TLS_MODE_VALUE"] == "2":
 		g.print("当前 tls=2 证书 SHA-256 指纹（续期后会变化）：", "  "+pin)
 	default:
@@ -77,13 +84,30 @@ func (n nowhereCLI) portalReport(ctx context.Context, version string, complete b
 	}
 	fmt.Fprintln(n.out)
 	g.print("📋 常用命令：")
-	for _, command := range []struct{ label, text string }{
+	commands := []struct{ label, text string }{
 		{"状态", "systemctl status nowhere / nowhere status"},
 		{"日志", "journalctl -u nowhere -f"},
 		{"配置", "cat " + nowhereReportPath},
 		{"重启", "systemctl restart nowhere"},
 		{"探测", "adam probe" + n.loc.T("（真实 TCP Flow 连通性测试）")},
-	} {
+	}
+	switch n.control.Init {
+	case "openrc":
+		commands = []struct{ label, text string }{
+			{"状态", "rc-service nowhere status / nowhere status"},
+			{"日志", "adam nowhere logs"},
+			{"配置", "cat " + nowhereReportPath},
+			{"重启", "rc-service nowhere restart"},
+			{"探测", "adam probe" + n.loc.T("（真实 TCP Flow 连通性测试）")},
+		}
+	case "none":
+		commands = []struct{ label, text string }{
+			{"状态", "adam nowhere status / nowhere status"},
+			{"配置", "cat " + nowhereReportPath},
+			{"探测", "adam probe" + n.loc.T("（真实 TCP Flow 连通性测试）")},
+		}
+	}
+	for _, command := range commands {
 		fmt.Fprintf(n.out, "  %s : %s\n", n.loc.T(command.label), command.text)
 	}
 	g.print(menuDivider)
@@ -95,6 +119,8 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	line := func(label, value string) { fmt.Fprintf(out, "  %s : %s\n", t(label), value) }
 	section := func(title string) { fmt.Fprintf(out, "\n%s\n", t(title)) }
 	note := func(message string) { fmt.Fprintln(out, t(message)) }
+	tcpPrelude := portal.Prelude(firstValue(v["MORPH_TCP_PRELUDE_VALUE"], v["MORPH_TCP_PRELUDE"]))
+	udpPrelude := portal.Prelude(firstValue(v["MORPH_UDP_PRELUDE_VALUE"], v["MORPH_UDP_PRELUDE"]))
 	fmt.Fprintln(out, menuDivider)
 	fmt.Fprintf(out, "  %s (%s / NW3)\n", t("Nowhere Portal 连接信息"), version)
 	line("更新时间", time.Now().Format("2006-01-02 15:04:05"))
@@ -114,8 +140,8 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	line("共享密钥", v["SHARED_KEY_VALUE"]+" "+t("（32 位小写十六进制，两端必须完全一致）"))
 	line("传输模式", v["NET_VALUE"]+" / "+v["PORT_MODE_VALUE"])
 	line("Morph 乱形", "morph="+v["MORPH_VALUE"]+" "+t("（务必和服务端保持一致）"))
-	line("Morph 档位/算法", "grade="+v["MORPH_GRADE_VALUE"]+" / cipher="+v["MORPH_CIPHER_VALUE"])
-	line("Prelude 策略", v["MORPH_TCP_PRELUDE"]+" / "+v["MORPH_UDP_PRELUDE"])
+	line("Morph 档位/算法", "grade="+firstValue(v["MORPH_GRADE_VALUE"], "core")+" / cipher="+firstValue(v["MORPH_CIPHER_VALUE"], "aes"))
+	line("Prelude 策略", tcpPrelude+" / "+udpPrelude)
 	note("  Prelude 只在发起端 Vector / Egress 生效，Portal 接收三种策略。")
 	timeout := v["HANDSHAKE_TIMEOUT_VALUE"]
 	if timeout == "" || timeout == "auto" {
@@ -171,7 +197,7 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 			fmt.Fprintf(out, "NOW_HANDSHAKE_TIMEOUT=%s ", v["HANDSHAKE_TIMEOUT_VALUE"])
 		}
 		fmt.Fprintf(out, "NOW_MORPH_TCP_PRELUDE=%s NOW_MORPH_UDP_PRELUDE=%s nowhere '%s'\n",
-			portal.Prelude(v["MORPH_TCP_PRELUDE"]), portal.Prelude(v["MORPH_UDP_PRELUDE"]), client.link)
+			tcpPrelude, udpPrelude, client.link)
 		if v["TLS_MODE_VALUE"] != "2" {
 			note("※ pin= 指纹随 Portal 重启变化，请用 Nowhere 菜单 4 或 pz 重新生成连接串。")
 		}
@@ -188,8 +214,8 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	note("  ALPN   : nw3（v3 固定，不可改，App 内无需/无法填写 alpn 时忽略此项）")
 	line("Morph", v["MORPH_VALUE"]+" "+t("（务必和服务端保持一致）"))
 	if v["MORPH_VALUE"] != "0" {
-		line("Grade", v["MORPH_GRADE_VALUE"]+" "+t("（务必和服务端保持一致）"))
-		line("Cipher", v["MORPH_CIPHER_VALUE"]+" "+t("（务必和服务端保持一致）"))
+		line("Grade", firstValue(v["MORPH_GRADE_VALUE"], "core")+" "+t("（务必和服务端保持一致）"))
+		line("Cipher", firstValue(v["MORPH_CIPHER_VALUE"], "aes")+" "+t("（务必和服务端保持一致）"))
 	}
 
 	section("【防火墙提醒】")
@@ -202,6 +228,7 @@ func (n nowhereCLI) writePortalReport(out io.Writer, v map[string]string, server
 	section("【版本兼容提醒】")
 	note("本配置为 NW3 协议，Portal、Vector、Egress 和 Anywhere 需要同步升级到支持 NW3 的版本。")
 	note("v3.2.0 起，启用 morph=1 的 TLS/TCP 对端需要 v3.1.0 或更高版本。")
+	note("v3.6.0 起 UDP 线格式升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级对端），且默认 Morph 改为 grade=core + cipher=aes；v3.6.1 修复 Direct UDP 域名端点缓存。")
 	note("cipher=aes 需要两端 ≥ v3.4.0，grade=core 需要两端 ≥ v3.5.0，Morph、grade、cipher 必须一致。")
 	note("分享链接和 anywhere:// 深链需要手机上的 Anywhere 支持 NW3。")
 	fmt.Fprintln(out, menuDivider)

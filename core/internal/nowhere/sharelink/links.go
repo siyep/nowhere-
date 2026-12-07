@@ -2,6 +2,7 @@
 package sharelink
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -12,6 +13,10 @@ import (
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/nowhere/portal"
 )
+
+// ErrMissingPin reports that tls=1 self-signed fingerprint is currently unavailable
+// so pin-dependent Vector/Egress URLs were omitted while share links remain rendered.
+var ErrMissingPin = errors.New("the current Nowhere self-signed TLS fingerprint is unavailable")
 
 type Links struct {
 	TCP, UDP, ImportTCP, ImportUDP, Vector, Egress string
@@ -27,24 +32,38 @@ func Render(values map[string]string, host, pin string) (Links, error) {
 	if err != nil {
 		return Links{}, err
 	}
-	query, err := trust(values, host, pin)
-	if err != nil {
-		return Links{}, err
+	serviceQuery, pinErr := trust(values, host, pin)
+	if pinErr != nil && !errors.Is(pinErr, ErrMissingPin) {
+		return Links{}, pinErr
 	}
+	shareParams := shareTrustParams(values, host, pin)
 	var out Links
 	name := "Nowhere-" + values["DOMAIN_VALUE"]
 	if values["DOMAIN_VALUE"] == "" {
 		name = "Nowhere-" + host
 	}
 	for _, listener := range listeners {
-		raw := "nowhere://" + values["SHARED_KEY_VALUE"] + "@" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(listener.Port)) + "?"
+		base := "nowhere://" + values["SHARED_KEY_VALUE"] + "@" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(listener.Port))
+		var params []string
 		if listener.Protocol == "udp" {
-			out.UDP = raw + "net=udp&" + query + "#" + escape(name)
+			params = append(params, "net=udp")
+		}
+		params = append(params, shareParams...)
+		link := base
+		if len(params) > 0 {
+			link += "?" + strings.Join(params, "&")
+		}
+		link += "#" + escape(name)
+		if listener.Protocol == "udp" {
+			out.UDP = link
 			out.ImportUDP = "anywhere://add-proxy?link=" + escape(out.UDP)
 		} else {
-			out.TCP = raw + query + "#" + escape(name)
+			out.TCP = link
 			out.ImportTCP = "anywhere://add-proxy?link=" + escape(out.TCP)
 		}
+	}
+	if pinErr != nil {
+		return out, pinErr
 	}
 	rates := ""
 	for _, name := range []string{"rate", "etar"} {
@@ -59,7 +78,7 @@ func Render(values map[string]string, host, pin string) (Links, error) {
 			return Links{}, err
 		}
 		listener := pick(listeners, values["VECTOR_CARRIER_VALUE"], "tcp")
-		out.Vector = endpoint("vector", values, host, listener) + "?in=" + socks + "&" + query + rates
+		out.Vector = endpoint("vector", values, host, listener) + "?in=" + socks + "&" + serviceQuery + rates
 	}
 	if values["GENERATE_EGRESS_VALUE"] == "1" {
 		listener := pick(listeners, values["EGRESS_CARRIER_VALUE"], "udp")
@@ -73,7 +92,7 @@ func Render(values map[string]string, host, pin string) (Links, error) {
 				dial += "&" + name + "=" + escape(value)
 			}
 		}
-		out.Egress = endpoint("egress", values, host, listener) + "?" + query + dial + rates
+		out.Egress = endpoint("egress", values, host, listener) + "?" + serviceQuery + dial + rates
 	}
 	return out, nil
 }
@@ -120,9 +139,27 @@ func trust(values map[string]string, host, pin string) (string, error) {
 		return query, nil
 	}
 	if !pinPattern.MatchString(pin) {
-		return "", fmt.Errorf("the current Nowhere self-signed TLS fingerprint is unavailable")
+		return "", ErrMissingPin
 	}
 	return query + "&pin=" + pin, nil
+}
+
+func shareTrustParams(values map[string]string, host, pin string) []string {
+	var params []string
+	if morph := portal.ShareMorphQuery(values); morph != "" {
+		params = append(params, morph)
+	}
+	if values["TLS_MODE_VALUE"] == "2" {
+		domain := values["DOMAIN_VALUE"]
+		if domain != "" && domain != host {
+			params = append(params, "sni="+escape(domain))
+		}
+		return params
+	}
+	if pinPattern.MatchString(pin) {
+		params = append(params, "pin="+pin)
+	}
+	return params
 }
 
 func pick(listeners []portal.Listener, preferred, fallback string) portal.Listener {

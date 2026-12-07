@@ -37,10 +37,11 @@ func contractNowhereRepair(t *testing.T, args []string) {
 	f.success(f.grep("", "-q", "17443,17444", "/etc/sysctl.d/99-adam-reserved-ports.conf"))
 
 	f.write("/etc/nowhere/role", "egress\n")
-	f.write("/etc/nowhere/egress.env", newlineLines("NOWHERE_EGRESS=\"egress://00112233445566778899aabbccddeeff@edge.example.test/tcp:443\"", "EGRESS_PRELUDE=\"low7\""))
+	f.write("/etc/nowhere/egress.env", newlineLines("NOWHERE_EGRESS=\"egress://00112233445566778899aabbccddeeff@edge.example.test/tcp:443\"", "EGRESS_PRELUDE=\"low7\"", "EGRESS_HANDSHAKE_TIMEOUT=\"12s\""))
 	f.success(f.command(adam, "nowhere-repair"))
 	f.success(f.grep("", "-Fxq", "ExecStart=/usr/local/bin/nowhere ${NOWHERE_EGRESS}", "/etc/systemd/system/nowhere.service"))
 	f.success(f.grep("", "-Fxq", "NOW_MORPH_TCP_PRELUDE=\"low7\"", "/etc/nowhere/.service.env"))
+	f.success(f.grep("", "-Fxq", "NOW_HANDSHAKE_TIMEOUT=\"12s\"", "/etc/nowhere/.service.env"))
 	f.checkFile("/etc/sysctl.d/99-adam-reserved-ports.conf", "-e", false)
 }
 
