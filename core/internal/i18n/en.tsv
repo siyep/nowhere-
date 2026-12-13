@@ -3140,3 +3140,37 @@ v3.6.0 破坏性变更：新增 UDP Socket Extension（多目标寻址 UDP Flow�
 v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；所有服务端 URL 与分享链接/二维码均显式写出 grade 与 cipher，避免新旧客户端默认漂移	v3.6.0 default change: Morph defaults to grade=core + cipher=aes; all service URLs, share links, and QR codes explicitly include grade and cipher to prevent drift across client versions.
 v3.6.1 修复：Direct UDP 每条 Flow 缓存最多 64 条域名端口映射（LRU），修复 v3.6.0 逐包重复 DNS 查询回归，与 v3.6.0 互通	v3.6.1 fix: Direct UDP caches up to 64 domain/port mappings per Flow (LRU), fixing the v3.6.0 per-packet DNS lookup regression; interoperates with v3.6.0.
 v3.6.0 起 UDP 线格式升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级对端），且默认 Morph 改为 grade=core + cipher=aes；v3.6.1 修复 Direct UDP 域名端点缓存。	Starting with v3.6.0, UDP uses the multi-target UDP Socket Extension (incompatible with v3.5.x; upgrade peers together) and Morph defaults to grade=core + cipher=aes; v3.6.1 caches Direct UDP domain endpoints.
+XHTTP 上下行分离：	XHTTP upload and download routes
+关闭（默认）：上传和下载都经过 CDN	Off (default) — upload and download through the CDN
+开启：上传直连源站，下载经过 CDN（分享链接会暴露源站地址）	On — upload directly to the origin and download through the CDN. The link exposes the origin address.
+请输入源站 IP 或未代理的域名。客户端须能直连本机监听端口，CDN 也须回源到同一端口和路径。	Use an origin IP or an unproxied hostname. Clients must reach the listening port directly. Forward CDN requests to that same port and path.
+直连上传使用 CDN 域名作为 SNI，须提供客户端信任且覆盖该域名的证书和私钥。请勿使用仅 CDN 信任的回源证书。	Direct uploads use the CDN domain for SNI. Supply a client-trusted certificate for that domain and its key. A CDN-only origin certificate will fail.
+上传直连地址（不含端口）	Direct upload address (without port)
+请输入与 CDN 域名不同的源站 IP 或域名	Enter an origin IP or hostname different from the CDN domain
+直连上传	Direct upload
+CDN 下载	CDN download
+已跳过不兼容的 XHTTP 分离节点，请使用 Xray 分享链接。当前导出格式不支持该组合或附加加密。	Skipped an incompatible split XHTTP node. This format lacks support for its route or extra encryption. Use the Xray share link.
+关闭（默认）：保留所选节点的单入口配置	Off (default) — keep the selected single entry
+上传 CDN → 下载 CDN：两个 HTTPS 入口，源站地址不写入链接	Upload CDN → download CDN. Two HTTPS entries keep the origin out of the link.
+上传 CDN → 下载 REALITY：上传用域名证书，下载直连会暴露源站	Upload CDN → download REALITY. Upload needs a domain certificate. Direct download exposes the origin.
+上传 REALITY → 下载 CDN：上传直连会暴露源站，下载用域名证书	Upload REALITY → download CDN. Direct upload exposes the origin. Download needs a domain certificate.
+上传 REALITY → 下载 REALITY：两个直连入口，均暴露地址，无需证书	Upload REALITY → download REALITY. Both direct addresses are visible. No certificate required.
+两条线路必须回到本机同一 XHTTP 节点，保留相同路径。请放行两个本机 TCP 端口。	Both routes must reach this same XHTTP node and preserve its path. Allow both local TCP ports.
+CDN 入口需要客户端信任的 HTTPS 域名证书。回源使用 TLS，保留路径，关闭缓存和缓冲。	Each CDN edge needs a client-trusted HTTPS certificate. Use TLS to the origin, preserve the path and disable caching and buffering.
+REALITY 无需本地证书。请填写源站或转发机的公网地址，分享链接会包含该地址。	REALITY needs no local certificate. Supply the public origin or relay address. It will appear in the link.
+上传入口的本机监听端口	Local upload listener port
+下载入口的本机监听端口	Local download listener port
+上传入口的公网 IP 或域名	Public upload IP or hostname
+下载入口的公网 IP 或域名（可用另一台转发机）	Public download IP or hostname (can be another relay)
+端口占用或重复，请改用另一个监听端口。	That port is busy or already selected. Choose another listener port.
+下载 SNI（CDN 域名或 REALITY 伪装站点）	Download SNI (CDN hostname or REALITY target)
+两个 CDN 入口需使用不同域名或端口，分别回源至对应的本机端口。	Use different CDN hostnames or ports. Forward each to the corresponding local listener.
+请输入有效的 IP 或域名	Enter a valid IP address or hostname
+客户端连接该入口的公网端口	Public port used by clients for this entry
+两个公网入口不能使用相同的地址和端口，请重新填写下载入口。	The two public endpoints must differ. Enter the download endpoint again.
+上传入口	Upload entry
+下载入口	Download entry
+本机端口	Local port
+如下载经过另一台 VPS，在该机配置 HAProxy TCP 透传。将 MAIN_IP 换成主机地址，放行转发端口，不要创建第二个 XHTTP 节点。	If download uses another VPS, configure HAProxy TCP passthrough there. Replace MAIN_IP with the main server address and allow the relay port. Do not create another XHTTP node.
+将下载 CDN 的回源地址指向转发机，端口使用下方 bind 值，回源 SNI 使用主机证书域名。	Point the download CDN origin to the relay at the bind port below. Use the main certificate hostname as origin SNI.
+仅双入口 XHTTP 节点可生成转发示例	Relay examples require a two-entry XHTTP node

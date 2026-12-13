@@ -172,6 +172,40 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 
 **Nowhere shortcuts**: `zt` (status) · `pz` (config) · `cxpz` (reconfigure) · `cq` (restart)
 
+### XHTTP split routing
+
+In `adam xray add`, choose **3 → XHTTP CDN**. The default sends both directions through the CDN. Choose **2** at the route prompt to upload directly to the origin and download over HTTPS through the CDN. This reveals the origin address to anyone with the link. Use a client that supports Xray `downloadSettings` or Mihomo `xhttp-opts.download-settings`. Older clients can ignore the download route.
+
+```text
+adam xray add --type xhttp-cdn --domain cdn.example.com --client-port 443 --upload-host 192.0.2.9 --port 2053 --cert /etc/letsencrypt/live/cdn.example.com/fullchain.pem --key /etc/letsencrypt/live/cdn.example.com/privkey.pem
+```
+
+The origin IP or DNS-only hostname must accept direct connections on port 2053. Configure the CDN to forward requests from 443 to that same Xray listener, preserving the path and disabling caching and buffering. Both legs use the CDN hostname for SNI. Supply a certificate for that hostname trusted by clients. The automatic self-signed and plaintext origin modes remain available with split off. For `xhttp-tls`, the same CLI flags work when the domain is served by the CDN and the origin has a matching certificate.
+
+New CDN/TLS nodes default to a 1,000,000-byte POST limit, a 20 ms minimum POST interval and a 30 s server interval for stream-up. To override values on creation, add `--xhttp-tuning '{"scMaxEachPostBytes":524288,"xmux":{"maxConnections":0,"maxConcurrency":12}}'`. Set exactly one connection or concurrency limit above zero. XMUX defaults to three connections, unlimited connection reuse count, 800 requests, 2,400 seconds of reuse and a 30-second keepalive. Reimport links after changing the port or rotating the path.
+
+#### Two separate entries
+
+In the XHTTP CDN wizard, options **3–6** select the upload and download entries in this order. The default remains unchanged.
+
+| Route | Upload | Download | Public information in the link |
+| --- | --- | --- | --- |
+| `cdn-cdn` | CDN | CDN | Two HTTPS entries |
+| `cdn-reality` | CDN | REALITY | Download address |
+| `reality-cdn` | REALITY | CDN | Upload address |
+| `reality-reality` | REALITY | REALITY | Both addresses |
+
+```text
+adam xray add --tag pair --type xhttp-cdn --route cdn-reality --domain edge.example.com --port 2053 --client-port 443 --download-host 192.0.2.9 --download-listen 8443 --sni target.example.com
+adam xray relay pair
+```
+
+Replace the example addresses and use a REALITY target with TLS 1.3 and HTTP/2 on 443. The first command creates two RAW listeners on the same host. They terminate TLS or REALITY and forward to **one XHTTP inbound** over a Linux abstract Unix socket. Keep the same path, disable CDN caching and buffering, and forward each entry to the corresponding listener. Both legs use HTTP/2. A separate VPS can relay TCP to the main server. The second command prints a HAProxy example and makes no remote changes.
+
+`--port` and `--download-listen` are distinct local ports. Set the public endpoints with `--upload-host`, `--client-port`, `--download-host` and `--download-port`. REALITY defaults to its listener port, CDN to 443. Use `--download-sni` for a different download hostname. CDN edges need trusted certificates. Configure the origin SNI to match `--domain` and use `--cert` and `--key` for strict origin verification. Dual REALITY needs no certificate and shares the key and short IDs across both entries.
+
+Use Xray or Mihomo with XHTTP download support. Tested with Xray 26.11.9 and Mihomo 1.19.35. The exporter warns and skips paired nodes for sing-box and Surge, and for Mihomo when extra VLESS encryption or ML-DSA verification is enabled.
+
 ---
 
 ## Repository Structure & Development

@@ -148,6 +148,16 @@ func formatted(data any) ([]byte, error) {
 }
 
 func reconcileReality(n node, raw []byte) ([]byte, error) {
+	if n.settings["N_ROUTE"] != "" {
+		var doc object
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, err
+		}
+		if err := syncSplit(n, doc); err != nil {
+			return nil, err
+		}
+		return formatted(doc)
+	}
 	if n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality" {
 		return raw, nil
 	}
@@ -193,6 +203,9 @@ func listeners(nodes []node, forwards []inbound) []ports.Reservation {
 			continue
 		}
 		result = append(result, ports.Reservation{Port: p, Proto: "tcp"})
+		if dp := parsePort(n.settings["N_DOWN_PORT"]); dp != 0 {
+			result = append(result, ports.Reservation{Port: dp, Proto: "tcp"})
+		}
 		if n.settings["N_TYPE"] == "ss2022" {
 			result = append(result, ports.Reservation{Port: p, Proto: "udp"})
 		}

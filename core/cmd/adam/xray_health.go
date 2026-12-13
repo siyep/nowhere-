@@ -93,7 +93,10 @@ func (x xrayCLI) health(ctx context.Context) error {
 		if reserved != nil && node.Port >= 1024 && !reserved(node.Port) {
 			problem(fmt.Sprintf("[%s] %s %d %s", node.Tag, x.loc.T("端口"), node.Port, x.loc.T("未加入内核保留端口")))
 		}
-		reality = reality || node.Type == "vision" || node.Type == "xhttp-reality"
+		if node.DownloadListen != 0 {
+			checkListener(node.Tag+"/down", node.DownloadListen, "tcp")
+		}
+		reality = reality || strings.Contains(node.Route, "reality") || node.Type == "vision" || node.Type == "xhttp-reality"
 	}
 	if reality {
 		switch xray.ClockSync(ctx, x.control) {

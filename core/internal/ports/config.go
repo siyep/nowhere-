@@ -128,6 +128,9 @@ func collectXray(p Paths, add addReservation) {
 		}
 		port := portNumber(kv["N_PORT"])
 		add("xray", port, "tcp")
+		if kv["N_ROUTE"] != "" {
+			add("xray", portNumber(kv["N_DOWN_PORT"]), "tcp")
+		}
 		if kv["N_TYPE"] == "ss2022" {
 			add("xray", port, "udp")
 		}

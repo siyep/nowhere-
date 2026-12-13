@@ -158,7 +158,7 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 		changes = append(changes, files...)
 	}
 	for _, n := range nodes {
-		if !syncReality || (n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality") {
+		if !syncReality || (n.settings["N_ROUTE"] == "" && n.settings["N_TYPE"] != "vision" && n.settings["N_TYPE"] != "xhttp-reality") {
 			continue
 		}
 		change, err := stageFile(filepath.Join(fragmentDir, "10-in-"+n.tag+".json"), 0o640, gid, nil)

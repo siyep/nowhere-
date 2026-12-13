@@ -76,6 +76,18 @@ func (x xrayCLI) run(action string, args []string) error {
 			fmt.Fprintf(x.out, "%s\t%s\t%d\t%s\n", n.Tag, n.Type, n.Port, n.Name)
 		}
 		return nil
+	case "relay":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: adam xray relay TAG")
+		}
+		v, err := xray.NodeSettings(args[0])
+		if err != nil {
+			return err
+		}
+		if v["N_ROUTE"] == "" {
+			return fmt.Errorf("%s", x.loc.T("仅双入口 XHTTP 节点可生成转发示例"))
+		}
+		return x.relayGuide(v)
 	case "links", "config":
 		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
 			return x.showNodeLinks(ctx)
@@ -406,7 +418,14 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	fs.StringVar(&n.Domain, "domain", "", "TLS domain")
 	fs.StringVar(&n.Listen, "listen", "", "listen address")
 	fs.IntVar(&n.Port, "port", 0, "listen port")
-	fs.IntVar(&n.ClientPort, "client-port", 0, "CDN client port")
+	fs.StringVar(&n.Route, "route", "", "cdn-cdn, cdn-reality, reality-cdn or reality-reality")
+	fs.StringVar(&n.DownloadHost, "download-host", "", "public download address")
+	fs.StringVar(&n.DownloadSNI, "download-sni", "", "download SNI, defaults to CDN domain or REALITY target")
+	fs.IntVar(&n.DownloadListen, "download-listen", 0, "local download frontend port")
+	fs.IntVar(&n.DownloadPort, "download-port", 0, "public download port (CDN 443, REALITY follows listener)")
+	fs.StringVar(&n.UploadHost, "upload-host", "", "public upload IP or hostname (direct TLS origin without --route)")
+	fs.StringVar(&n.Tuning, "xhttp-tuning", "", "XHTTP CDN/TLS transport limits and xmux as JSON")
+	fs.IntVar(&n.ClientPort, "client-port", 0, "public upload port with --route, otherwise CDN client port")
 	fs.StringVar(&n.Fingerprint, "fp", "", "client uTLS fingerprint")
 	fs.StringVar(&n.Path, "path", "", "XHTTP path")
 	fs.StringVar(&n.Padding, "padding", "", "XHTTP padding range")
@@ -433,7 +452,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		if n.Type == "" {
 			return nil
 		}
-		if (n.Type == "vision" || n.Type == "xhttp-reality") && x.ui.IsTerminal() && !x.opts.NonInteractive &&
+		if (n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality")) && x.ui.IsTerminal() && !x.opts.NonInteractive &&
 			xray.ClockSync(ctx, x.control) == "no" {
 			guide{x.out, x.ui, x.loc}.print("检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair")
 		}
@@ -493,7 +512,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 			g.print("节点已添加并生效")
 			g.firewallProvisionHint(ctx, x.control.Runner.Err, !x.opts.AssumeYes)
 			x.printNode(ctx, tag, n)
-			if n.Type == "xhttp-cdn" {
+			if n.Type == "xhttp-cdn" && n.Route == "" {
 				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")
 			}
 		}
@@ -548,6 +567,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	fs.StringVar(&edit.Fingerprint, "fp", "", "new client uTLS fingerprint")
 	fs.StringVar(&edit.Path, "path", "", "new XHTTP path")
 	fs.StringVar(&edit.Padding, "padding", "", "new XHTTP padding range")
+	fs.IntVar(&edit.DownloadListen, "download-listen", 0, "new local download frontend port")
 	fs.IntVar(&edit.Port, "port", 0, "new listener port")
 	fs.BoolVar(&edit.RotateShortIDs, "rotate-short-ids", false, "rotate REALITY short IDs")
 	fs.BoolVar(&edit.RotateXHTTP, "rotate-xhttp", false, "rotate XHTTP path and padding")

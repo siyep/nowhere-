@@ -12,6 +12,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/xhttp"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -109,6 +110,81 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 		n.Type = ""
 		return err
 	}
+	route := "off"
+	if strings.HasPrefix(n.Type, "xhttp-") {
+		choices := []choice{{"off", "关闭（默认）：保留所选节点的单入口配置"}}
+		if n.Type == "xhttp-cdn" {
+			choices[0].label = "关闭（默认）：上传和下载都经过 CDN"
+			choices = append(choices, choice{"on", "开启：上传直连源站，下载经过 CDN（分享链接会暴露源站地址）"})
+		}
+		choices = append(choices,
+			choice{"cdn-cdn", "上传 CDN → 下载 CDN：两个 HTTPS 入口，源站地址不写入链接"},
+			choice{"cdn-reality", "上传 CDN → 下载 REALITY：上传用域名证书，下载直连会暴露源站"},
+			choice{"reality-cdn", "上传 REALITY → 下载 CDN：上传直连会暴露源站，下载用域名证书"},
+			choice{"reality-reality", "上传 REALITY → 下载 REALITY：两个直连入口，均暴露地址，无需证书"})
+		route, err = g.choose("XHTTP 上下行分离：", "off", choices...)
+		if err != nil {
+			return err
+		}
+	}
+	if xhttp.ValidRoute(route) {
+		n.Route = route
+		err = x.pairedWizard(ctx, n)
+	} else {
+		err = x.singleTransport(ctx, n, route)
+	}
+	if err != nil || n.Type == "" {
+		return err
+	}
+	switch n.Type {
+	case "ss2022":
+		n.Method, err = g.choose("Shadowsocks 2022 加密方式：", "2022-blake3-aes-128-gcm",
+			choice{"2022-blake3-aes-128-gcm", "2022-blake3-aes-128-gcm"},
+			choice{"2022-blake3-aes-256-gcm", "2022-blake3-aes-256-gcm"},
+			choice{"2022-blake3-chacha20-poly1305", "2022-blake3-chacha20-poly1305"})
+	default:
+		fingerprintDefault := "按主流占比随机（chrome 45% / safari 20% / firefox 15% / edge 10% / ios 10%，默认）"
+		if n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality") {
+			fingerprintDefault = "按主流占比随机（chrome 60% / firefox 25% / safari 15%，默认）"
+		}
+		n.Fingerprint, err = g.choose("客户端 uTLS 指纹（写入分享链接 fp=，模拟主流浏览器 ClientHello）：", "auto",
+			choice{"auto", fingerprintDefault}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
+			choice{"safari", "safari"}, choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
+		if err == nil && (n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality")) {
+			n.Fingerprint, err = g.reviewRealityFingerprint(n.Fingerprint)
+		}
+		if n.Fingerprint == "auto" {
+			n.Fingerprint = ""
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if n.Type != "vision" && n.Type != "ss2022" {
+		encrypt := n.Type == "venc"
+		if !encrypt {
+			encrypt, err = g.confirm("叠加 VLESS Encryption（抗量子密钥交换，客户端需较新的 Xray 内核）？", false)
+			if err != nil {
+				return err
+			}
+		}
+		if encrypt {
+			n.Encryption, err = g.choose("认证方式：", "pq",
+				choice{"pq", "ML-KEM-768（抗量子，默认）"}, choice{"x25519", "X25519（密钥更短）"})
+			if err != nil {
+				return err
+			}
+		} else {
+			n.Encryption = "none"
+		}
+	}
+	n.Name, err = g.field("节点名称（可选，用于分享链接）", "", nil, "")
+	return err
+}
+
+func (x xrayCLI) singleTransport(ctx context.Context, n *xray.NodeOptions, route string) error {
+	g := guide{x.out, x.ui, x.loc}
+	var err error
 	defaultPort := map[string]string{"vision": "443", "xhttp-reality": "8443", "xhttp-tls": "443", "xhttp-cdn": "2053", "venc": "8880", "ss2022": "8388"}[n.Type]
 	switch n.Type {
 	case "vision", "xhttp-reality":
@@ -128,17 +204,27 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	manual := false
 	switch n.Type {
 	case "xhttp-cdn":
-		origin, err := g.choose("CDN 回源方式：", "tls",
-			choice{"tls", "TLS 回源 + 自签证书（Cloudflare SSL/TLS 模式选 Full）"},
-			choice{"manual", "TLS 回源 + 已有证书（Cloudflare Full (strict) 可用，续期后自动同步）"},
-			choice{"plain", "明文 HTTP 回源（Cloudflare 选 Flexible，支持 80/8080/8880/2052/2082/2086/2095）"})
-		if err != nil {
-			return err
-		}
-		n.Origin = origin
-		manual = origin == "manual"
-		if manual {
-			n.Origin = "tls"
+		if route == "on" {
+			g.print("请输入源站 IP 或未代理的域名。客户端须能直连本机监听端口，CDN 也须回源到同一端口和路径。")
+			g.print("直连上传使用 CDN 域名作为 SNI，须提供客户端信任且覆盖该域名的证书和私钥。请勿使用仅 CDN 信任的回源证书。")
+			n.UploadHost, err = g.field("上传直连地址（不含端口）", "", func(host string) bool { return xhttp.ValidUpload(host, n.Domain) }, "请输入与 CDN 域名不同的源站 IP 或域名")
+			if err != nil {
+				return err
+			}
+			n.Origin, manual = "tls", true
+		} else {
+			origin, err := g.choose("CDN 回源方式：", "tls",
+				choice{"tls", "TLS 回源 + 自签证书（Cloudflare SSL/TLS 模式选 Full）"},
+				choice{"manual", "TLS 回源 + 已有证书（Cloudflare Full (strict) 可用，续期后自动同步）"},
+				choice{"plain", "明文 HTTP 回源（Cloudflare 选 Flexible，支持 80/8080/8880/2052/2082/2086/2095）"})
+			if err != nil {
+				return err
+			}
+			n.Origin = origin
+			manual = origin == "manual"
+			if manual {
+				n.Origin = "tls"
+			}
 		}
 		if n.Origin == "plain" {
 			defaultPort = "8080"
@@ -183,50 +269,7 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 			g.print("请重新选择 Xray 监听端口")
 		}
 	}
-	switch n.Type {
-	case "ss2022":
-		n.Method, err = g.choose("Shadowsocks 2022 加密方式：", "2022-blake3-aes-128-gcm",
-			choice{"2022-blake3-aes-128-gcm", "2022-blake3-aes-128-gcm"},
-			choice{"2022-blake3-aes-256-gcm", "2022-blake3-aes-256-gcm"},
-			choice{"2022-blake3-chacha20-poly1305", "2022-blake3-chacha20-poly1305"})
-	default:
-		fingerprintDefault := "按主流占比随机（chrome 45% / safari 20% / firefox 15% / edge 10% / ios 10%，默认）"
-		if n.Type == "vision" || n.Type == "xhttp-reality" {
-			fingerprintDefault = "按主流占比随机（chrome 60% / firefox 25% / safari 15%，默认）"
-		}
-		n.Fingerprint, err = g.choose("客户端 uTLS 指纹（写入分享链接 fp=，模拟主流浏览器 ClientHello）：", "auto",
-			choice{"auto", fingerprintDefault}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
-			choice{"safari", "safari"}, choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
-		if err == nil && (n.Type == "vision" || n.Type == "xhttp-reality") {
-			n.Fingerprint, err = g.reviewRealityFingerprint(n.Fingerprint)
-		}
-		if n.Fingerprint == "auto" {
-			n.Fingerprint = ""
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if n.Type != "vision" && n.Type != "ss2022" {
-		encrypt := n.Type == "venc"
-		if !encrypt {
-			encrypt, err = g.confirm("叠加 VLESS Encryption（抗量子密钥交换，客户端需较新的 Xray 内核）？", false)
-			if err != nil {
-				return err
-			}
-		}
-		if encrypt {
-			n.Encryption, err = g.choose("认证方式：", "pq",
-				choice{"pq", "ML-KEM-768（抗量子，默认）"}, choice{"x25519", "X25519（密钥更短）"})
-			if err != nil {
-				return err
-			}
-		} else {
-			n.Encryption = "none"
-		}
-	}
-	n.Name, err = g.field("节点名称（可选，用于分享链接）", "", nil, "")
-	return err
+	return nil
 }
 
 func (g guide) reviewRealityFingerprint(fp string) (string, error) {
@@ -413,7 +456,12 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 	values, _ := xray.NodeSettings(tag)
 	fmt.Fprintf(x.out, "[%s] %s · %s %s\n", tag, x.nodeType(n.Type), x.loc.T("端口"), firstValue(values["N_PORT"], strconv.Itoa(n.Port)))
 	x.nodeFields(values)
-	if n.Type == "xhttp-cdn" {
+	if values["N_ROUTE"] != "" {
+		if err := x.relayGuide(values); err != nil {
+			fmt.Fprintln(x.out, err)
+			return
+		}
+	} else if n.Type == "xhttp-cdn" {
 		g.print("在 CDN 侧配置域名的回源端口，并开启 gRPC / HTTP/2 回源。")
 	}
 	links, err := xray.Links(tag, "")
@@ -421,7 +469,7 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 		g.print("未能确定公网地址，分享链接暂不可用，请用 Xray 菜单 13 设置公网地址")
 		return
 	}
-	if n.Type == "xhttp-tls" && len(links) > 0 {
+	if n.Type == "xhttp-tls" && values["N_UPLOAD_HOST"] == "" && len(links) > 0 {
 		domain := firstValue(n.Domain, values["N_DOMAIN"])
 		if alternates, err := xray.Links(tag, domain); err == nil && len(alternates) == 1 {
 			if alternates[0] == links[0] {
@@ -443,7 +491,8 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 		if i > 0 {
 			continue
 		}
-		if len(link) > 1200 {
+		// Split links include a second transport. QR version 40-L fits 2953 bytes.
+		if len(link) > 2953 || (len(link) > 1200 && values["N_UPLOAD_HOST"] == "" && values["N_ROUTE"] == "") {
 			g.print("分享链接较长，已跳过二维码展示，请直接复制上方文本链接导入")
 			continue
 		}

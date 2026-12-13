@@ -81,6 +81,18 @@ func contractXrayCli(t *testing.T, args []string) {
 	f.success(run("cnblock", "off"))
 	equal(f, run("cnblock").text(), "false")
 	f.success(run("health"))
+	f.success(run("add", "--type", "xhttp-tls", "--tag", "split", "--domain", "cdn.example.com", "--port", "19457",
+		"--cert", xr+"/certs/cdn/fullchain.pem", "--key", xr+"/certs/cdn/privkey.pem",
+		"--upload-host", "192.0.2.4", "--client-port", "8443", "--xhttp-tuning", `{"scMaxEachPostBytes":262144}`))
+	f.success(run("edit", "split", "--path", "/new-path", "--padding", "100-900", "--port", "19458"))
+	split := run("links", "split")
+	f.success(split)
+	for _, part := range []string{"@192.0.2.4:19458?", "downloadSettings", "262144", "8443", "new-path"} {
+		f.require(strings.Contains(split.stdout, part), "edited TLS split link is missing "+part)
+	}
+	f.success(f.grep("", "-Fq", `"scMaxEachPostBytes": 262144`, xr+"/conf.d/10-in-split.json"))
+	f.success(run("delete", "split"))
+	verifyRouteLifecycle(f, run, xr)
 	f.success(run("delete", "tls"))
 	f.checkFile(xr+"/certs/tls/privkey.pem", "-e", false)
 	f.success(run("del", "vision"))
