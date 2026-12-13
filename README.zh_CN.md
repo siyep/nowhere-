@@ -169,6 +169,18 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 
 **Nowhere 快捷命令**：`zt`（状态）· `pz`（配置）· `cxpz`（重新配置）· `cq`（重启）
 
+### XHTTP 上下行分离
+
+运行 `adam xray add`，选择 **3 → XHTTP CDN**。默认上传、下载均经过 CDN。在分离选项中选 **2**，上传直连源站，下载通过 CDN 的 HTTPS 入口。分享链接会暴露源站地址。客户端须支持 Xray `downloadSettings` 或 Mihomo `xhttp-opts.download-settings`，旧客户端可能忽略下载线路。
+
+```text
+adam xray add --type xhttp-cdn --domain cdn.example.com --client-port 443 --upload-host 192.0.2.9 --port 2053 --cert /etc/letsencrypt/live/cdn.example.com/fullchain.pem --key /etc/letsencrypt/live/cdn.example.com/privkey.pem
+```
+
+源站 IP 或未开启代理的域名须允许客户端直连 2053 端口。将 CDN 的 443 端口回源到同一个 Xray 监听端口，保留路径并关闭缓存和缓冲。两条线路都以 CDN 域名作为 SNI，请提供覆盖该域名且客户端信任的证书。关闭分离后仍可选择自动自签或明文回源。若域名已接入 CDN 且源站证书匹配，`xhttp-tls` 也可使用相同的命令行参数。
+
+新建 CDN/TLS 节点默认单次 POST 上限为 1,000,000 字节，发包最小间隔 20 毫秒，服务端 stream-up 间隔 30 秒。创建时可追加 `--xhttp-tuning '{"scMaxEachPostBytes":524288,"xmux":{"maxConnections":0,"maxConcurrency":12}}'` 覆盖默认值。连接数和并发数限制只能有一个大于零。XMUX 默认使用 3 条连接，不限制连接复用次数，最多 800 次请求，复用时长 2,400 秒，保活间隔 30 秒。修改端口或轮换路径后请重新导入链接。
+
 ---
 
 ## 仓库目录结构与开发协作

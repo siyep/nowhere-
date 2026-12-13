@@ -79,3 +79,21 @@ func TestSplitValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyCDNLink(t *testing.T) {
+	n := node{"old", map[string]string{
+		"N_TYPE": "xhttp-cdn", "N_DOMAIN": "cdn.example.org", "N_CPORT": "8443",
+		"N_PORT": "2053", "N_PATH": "/old", "N_XPAD": "150-900", "N_ORIGIN": "plain",
+	}}
+	link, err := nodeLink(n, "origin.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Host != "cdn.example.org:8443" || u.Query().Get("extra") != `{"xPaddingBytes":"150-900"}` || u.Query().Get("mode") != "packet-up" {
+		t.Fatal(link)
+	}
+}
