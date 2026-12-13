@@ -3246,3 +3246,17 @@ stable - 仅安装和跟随正式版（稳定生产推荐）	stable - install an
 官方已发布更高大版本 Snell（不自动跨大版本升级）：	A newer major Snell release is available (no automatic major upgrade):
 检测到 Snell 新版本（当前为仅通知策略，未自动更新）：	New Snell version detected (notify-only policy, not auto-updated):
 注意：Snell 测试版可能存在协议变更，请同步更新 Surge 客户端，目标版本：	Note: Snell test builds may change the protocol; update the Surge client too. Target version:
+Vision 回落目标 host:port 或 off（默认关闭）	Vision fallback host:port or off (default off)
+回落目标的 PROXY protocol 版本（0 关闭，1 或 2）	Fallback PROXY protocol version (0 disabled, 1 or 2)
+启用 VLESS 回落？（默认关闭，仅在 REALITY 认证成功后生效）	Enable VLESS fallback? (default off, only after REALITY authentication succeeds)
+配置 VLESS 回落	Configure VLESS fallback
+开启或替换回落目标	Enable or replace the fallback destination
+仅回落解密后不匹配的 VLESS 首包。REALITY 认证失败仍转到原 target。请使用可信的明文服务，不会为目标开放防火墙。	Only unmatched decrypted VLESS first packets fall back. Failed REALITY authentication still goes to the original target. Use a trusted plaintext service. No firewall port will be opened for it.
+无法读取 Caddy 站点，请手动输入目标。	Cannot read Caddy sites. Enter the destination manually.
+手动输入 host:port	Enter host:port manually
+仅列出已启用的 Caddy HTTP 站点。请求 Host 必须匹配站点域名。	Only enabled Caddy HTTP sites are listed. The request Host must match the site domain.
+选择回落目标	Choose a fallback destination
+回落目标（如 127.0.0.1:8080）	Fallback destination (e.g. 127.0.0.1:8080)
+请输入有效的 host:port，不能回落到自身监听端口	Enter a valid host:port other than the local listener
+PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY protocol version (0 disabled, use 1 or 2 only if supported by the receiver)
+请输入 0、1 或 2	Enter 0, 1 or 2

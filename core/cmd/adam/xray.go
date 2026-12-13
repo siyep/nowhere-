@@ -422,6 +422,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	var n xray.NodeOptions
 	fs := x.flags("add")
 	x.mldsaFlag(fs, &n.MLDSA)
+	x.fallbackFlags(fs, &n.Fallback)
 	fs.StringVar(&n.Tag, "tag", "", "node identifier")
 	fs.StringVar(&n.Type, "type", "", "vision, xhttp-reality, xhttp-tls, xhttp-cdn, venc or ss2022")
 	fs.StringVar(&n.Name, "name", "", "name displayed in client links")
@@ -573,6 +574,7 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	var edit xray.NodeEdit
 	fs := x.flags("edit")
 	x.mldsaFlag(fs, &edit.MLDSA)
+	x.fallbackFlags(fs, &edit.Fallback)
 	tag := fs.String("tag", "", "node tag")
 	fs.StringVar(&edit.Name, "name", "", "new node name")
 	fs.StringVar(&edit.SNI, "sni", "", "new REALITY server name")

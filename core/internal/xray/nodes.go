@@ -30,6 +30,7 @@ import (
 )
 
 type NodeOptions struct {
+	Fallback                                                         Fallback
 	MLDSA                                                            string
 	Route, DownloadHost, DownloadSNI                                 string
 	DownloadPort, DownloadListen                                     int
@@ -43,6 +44,7 @@ type NodeOptions struct {
 }
 
 type NodeEdit struct {
+	Fallback                              Fallback
 	MLDSA                                 string
 	DownloadListen                        int
 	Name, SNI, Fingerprint, Path, Padding string
@@ -201,6 +203,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 
 func normalizeNode(o *NodeOptions) error {
 	if err := o.normalizeRoute(); err != nil {
+		return err
+	}
+	if err := o.Fallback.validate(o.Type, o.Port); err != nil {
 		return err
 	}
 	if o.MLDSA != "" && !o.HasReality() {
@@ -418,6 +423,7 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 	inbound["streamSettings"] = stream
 	if options.Type == "vision" {
 		client["flow"] = "xtls-rprx-vision"
+		options.Fallback.apply(settings)
 	} else {
 		if options.Path == "" {
 			options.Path = randomPath()
@@ -599,6 +605,11 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				return fmt.Errorf("XHTTP listeners must be distinct")
 			}
 			if err := checkListeners(ctx, listeners([]node{n}, nil), previous, nil); err != nil {
+				return err
+			}
+		}
+		if options.Fallback != (Fallback{}) || (options.Port != 0 && n.settings["N_TYPE"] == "vision") {
+			if err := options.Fallback.edit(inbound, n.settings); err != nil {
 				return err
 			}
 		}

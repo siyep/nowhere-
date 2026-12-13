@@ -187,6 +187,18 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 			n.MLDSA = "on"
 		}
 	}
+	if n.Type == "vision" {
+		enabled, err := g.confirm("启用 VLESS 回落？（默认关闭，仅在 REALITY 认证成功后生效）", false)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			n.Fallback, err = x.fallbackWizard(n.Port)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	n.Name, err = g.field("节点名称（可选，用于分享链接）", "", nil, "")
 	return err
 }

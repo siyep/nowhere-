@@ -180,6 +180,18 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 
 新建使用 REALITY 的 Vision、XHTTP 节点（含上下行分离）时，ML-DSA-65 后量子认证**默认关闭**。可在 `adam xray add` 后加 `--mldsa on` 或在向导中开启。已有节点保持原设置。使用 `adam xray edit TAG --mldsa on` 或 `--mldsa off`（编辑菜单第 6 项）切换后，请重新导入链接。关闭会移除服务端种子和验签公钥。开启会使链接明显变长，部分伪装站点可能握手失败。此开关不影响 X25519MLKEM768。
 
+### REALITY Vision 的 VLESS 回落
+
+默认关闭。仅在 REALITY 握手认证成功后，Xray 才能将不匹配的 VLESS 首包转发给可信的明文 TCP 服务。普通浏览器和未通过 REALITY 认证的连接仍转到原 [REALITY target](https://xtls.github.io/config/transports/reality.html)。此选项不改变该目标、XHTTP 路由、分享链接或客户端导出。
+
+```console
+adam xray add --type vision --tag web --port 443 --sni example.org --fallback 127.0.0.1:8080
+adam xray edit web --fallback '[::1]:8081' --fallback-xver 1
+adam xray edit web --fallback off
+```
+
+可在 Vision 新建向导或编辑菜单第 **7** 项配置。指定目标会替换回落列表，编辑时省略该参数则保留原配置。仅在接收端支持 PROXY protocol 时随目标指定 `--fallback-xver`（默认 0 关闭，1 文本，2 二进制）。Caddy 快捷选项使用已启用的 HTTP 站点，连接本机回环地址，xver 为 0，原请求 Host 须匹配站点域名。Adam 不为目标开放防火墙端口，也不托管后端，请单独检查后端是否可用。
+
 ### XHTTP 上下行分离
 
 运行 `adam xray add`，选择 **3 → XHTTP CDN**。默认上传、下载均经过 CDN。在分离选项中选 **2**，上传直连源站，下载通过 CDN 的 HTTPS 入口。分享链接会暴露源站地址。客户端须支持 Xray `downloadSettings` 或 Mihomo `xhttp-opts.download-settings`，旧客户端可能忽略下载线路。
