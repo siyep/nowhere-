@@ -43,7 +43,7 @@ func Render(ctx context.Context, format, root, version string) (string, error) {
 	st := load(ctx, root)
 	switch format {
 	case "mihomo", "clash":
-		return st.mihomo(version), nil
+		return st.mihomo(version)
 	case "surge":
 		return st.surge(version), nil
 	default:
