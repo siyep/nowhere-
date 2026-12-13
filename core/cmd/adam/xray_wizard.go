@@ -457,7 +457,10 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 	fmt.Fprintf(x.out, "[%s] %s · %s %s\n", tag, x.nodeType(n.Type), x.loc.T("端口"), firstValue(values["N_PORT"], strconv.Itoa(n.Port)))
 	x.nodeFields(values)
 	if values["N_ROUTE"] != "" {
-		x.relayGuide(values)
+		if err := x.relayGuide(values); err != nil {
+			fmt.Fprintln(x.out, err)
+			return
+		}
 	} else if n.Type == "xhttp-cdn" {
 		g.print("在 CDN 侧配置域名的回源端口，并开启 gRPC / HTTP/2 回源。")
 	}

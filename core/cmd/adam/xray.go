@@ -76,6 +76,18 @@ func (x xrayCLI) run(action string, args []string) error {
 			fmt.Fprintf(x.out, "%s\t%s\t%d\t%s\n", n.Tag, n.Type, n.Port, n.Name)
 		}
 		return nil
+	case "relay":
+		if len(args) != 1 {
+			return fmt.Errorf("usage: adam xray relay TAG")
+		}
+		v, err := xray.NodeSettings(args[0])
+		if err != nil {
+			return err
+		}
+		if v["N_ROUTE"] == "" {
+			return fmt.Errorf("%s", x.loc.T("仅双入口 XHTTP 节点可生成转发示例"))
+		}
+		return x.relayGuide(v)
 	case "links", "config":
 		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
 			return x.showNodeLinks(ctx)

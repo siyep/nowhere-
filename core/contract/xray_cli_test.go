@@ -92,6 +92,7 @@ func contractXrayCli(t *testing.T, args []string) {
 	}
 	f.success(f.grep("", "-Fq", `"scMaxEachPostBytes": 262144`, xr+"/conf.d/10-in-split.json"))
 	f.success(run("delete", "split"))
+	verifyRouteLifecycle(f, run, xr)
 	f.success(run("delete", "tls"))
 	f.checkFile(xr+"/certs/tls/privkey.pem", "-e", false)
 	f.success(run("del", "vision"))

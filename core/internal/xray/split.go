@@ -53,7 +53,7 @@ func (o *NodeOptions) normalizeRoute() error {
 			return fmt.Errorf("a valid REALITY server name is required")
 		}
 		if o.Fingerprint == "" {
-			o.Fingerprint = "chrome"
+			o.Fingerprint = defaultFingerprint(true)
 		}
 	}
 	v := o.routeValues()

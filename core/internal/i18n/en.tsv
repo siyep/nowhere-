@@ -3173,3 +3173,4 @@ REALITY 无需本地证书。请填写源站或转发机的公网地址，分享
 本机端口	Local port
 如下载经过另一台 VPS，在该机配置 HAProxy TCP 透传。将 MAIN_IP 换成主机地址，放行转发端口，不要创建第二个 XHTTP 节点。	If download uses another VPS, configure HAProxy TCP passthrough there. Replace MAIN_IP with the main server address and allow the relay port. Do not create another XHTTP node.
 将下载 CDN 的回源地址指向转发机，端口使用下方 bind 值，回源 SNI 使用主机证书域名。	Point the download CDN origin to the relay at the bind port below. Use the main certificate hostname as origin SNI.
+仅双入口 XHTTP 节点可生成转发示例	Relay examples require a two-entry XHTTP node

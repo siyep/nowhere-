@@ -130,3 +130,52 @@ func verifyPairedRoutes(t *testing.T, f *fixture, lang string) {
 		t.Logf("%s %s ports %s/%s, link bytes=%d, QR decoded and matched=%d", lang, route, up, down, len(link), count)
 	}
 }
+
+func verifyRouteLifecycle(f *fixture, run func(...string) result, root string) {
+	for _, route := range []string{"cdn-cdn", "cdn-reality", "reality-cdn", "reality-reality"} {
+		add := []string{"add", "--type", "xhttp-cdn", "--tag", "pair", "--route", route, "--port", "20321", "--download-listen", "20322", "--upload-host", "192.0.2.8", "--download-host", "2001:db8::12"}
+		if strings.Contains(route, "cdn") {
+			add = append(add, "--domain", "edge.example.test")
+		}
+		if strings.Contains(route, "reality") {
+			add = append(add, "--sni", "target.example.test")
+		}
+		f.success(run(add...))
+		file := root + "/conf.d/10-in-pair.json"
+		old := f.read(file)
+		equal(f, strings.Count(old, `"network": "xhttp"`), 1)
+		equal(f, strings.Count(old, `"network": "raw"`), 2)
+		equal(f, strings.Count(old, "@adam-xhttp-"), 3)
+		f.reject(run("edit", "pair", "--download-listen", "20321"), "accepted colliding listeners")
+		equal(f, f.read(file), old)
+		edit := []string{"edit", "pair", "--port", "20323", "--download-listen", "20324", "--rotate-xhttp"}
+		if strings.Contains(route, "reality") {
+			edit = append(edit, "--rotate-short-ids", "--sni", "new.example.test")
+		}
+		f.success(run(edit...))
+		updated := f.read(file)
+		f.require(strings.Contains(updated, `"port": 20323`) && strings.Contains(updated, `"port": 20324`), "listener edit failed")
+		relay := run("relay", "pair")
+		f.success(relay)
+		f.require(strings.Contains(relay.stdout, "server origin MAIN_IP:20324"), "stale relay")
+		f.write(file, strings.ReplaceAll(updated, "@adam-xhttp-", "@broken-"))
+		f.success(run("repair"))
+		equal(f, f.read(file), updated)
+		link := run("links", "pair")
+		f.success(link)
+		u, err := url.Parse(link.text())
+		f.check(err)
+		var extra map[string]any
+		f.check(json.Unmarshal([]byte(u.Query().Get("extra")), &extra))
+		download := extra["downloadSettings"].(map[string]any)
+		equal(f, download["xhttpSettings"].(map[string]any)["path"], any(u.Query().Get("path")))
+		if strings.HasSuffix(route, "reality") {
+			equal(f, download["port"], any(float64(20324)))
+			fields := download["realitySettings"].(map[string]any)
+			equal(f, fields["serverName"], any("new.example.test"))
+			sid := fields["shortId"].(string)
+			f.require(!strings.Contains(old, sid) && strings.Contains(updated, sid), "short ID rotation lost")
+		}
+		f.success(run("delete", "pair"))
+	}
+}

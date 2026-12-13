@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,15 @@ N_XPAD="100-500"
 	f.write(root+"/etc/snell/version.txt", "v6.0.0\n")
 	f.write(root+"/etc/snell/snell-server.conf", "[snell]\nlisten = [::]:18000\npsk = synthetic-passphrase\n")
 	f.write(root+"/etc/snell/ports/18001.conf", "[snell]\nlisten = 0.0.0.0:18001\npsk = extra-passphrase\nmode = unshaped\n")
+	f.write(root+"/etc/adam-xray/nodes/unsupported.env", `N_TYPE="xhttp-cdn"
+N_NAME="unsupported-pair"
+N_ROUTE="cdn-reality"
+N_PORT="2077"
+N_ENC="unsupported"
+`)
+	warn := f.command(adam, "export", "mihomo")
+	f.success(warn)
+	f.require(strings.Contains(warn.stderr, "unsupported-pair") && !strings.Contains(warn.stdout, "unsupported-pair"), "missing incompatible node warning")
 	f.success(f.save(root+"/yaml", false, f.command(adam, "export", "mihomo")))
 	f.success(f.grep("", "-q", "flow: xtls-rprx-vision", root+"/yaml"))
 	f.success(f.grep("", "-q", "client-fingerprint: \"chrome\"", root+"/yaml"))

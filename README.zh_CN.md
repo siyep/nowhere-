@@ -181,6 +181,28 @@ adam xray add --type xhttp-cdn --domain cdn.example.com --client-port 443 --uplo
 
 新建 CDN/TLS 节点默认单次 POST 上限为 1,000,000 字节，发包最小间隔 20 毫秒，服务端 stream-up 间隔 30 秒。创建时可追加 `--xhttp-tuning '{"scMaxEachPostBytes":524288,"xmux":{"maxConnections":0,"maxConcurrency":12}}'` 覆盖默认值。连接数和并发数限制只能有一个大于零。XMUX 默认使用 3 条连接，不限制连接复用次数，最多 800 次请求，复用时长 2,400 秒，保活间隔 30 秒。修改端口或轮换路径后请重新导入链接。
 
+#### 双入口分离
+
+在 XHTTP CDN 向导中选择 **3–6**，依次对应下表四种组合。默认行为保持不变。
+
+| 路线 | 上传 | 下载 | 分享链接公开的信息 |
+| --- | --- | --- | --- |
+| `cdn-cdn` | CDN | CDN | 两个 HTTPS 入口 |
+| `cdn-reality` | CDN | REALITY | 下载直连地址 |
+| `reality-cdn` | REALITY | CDN | 上传直连地址 |
+| `reality-reality` | REALITY | REALITY | 两个直连地址 |
+
+```text
+adam xray add --tag pair --type xhttp-cdn --route cdn-reality --domain edge.example.com --port 2053 --client-port 443 --download-host 192.0.2.9 --download-listen 8443 --sni target.example.com
+adam xray relay pair
+```
+
+请替换示例地址，REALITY 伪装站点须在 443 端口支持 TLS 1.3 和 HTTP/2。第一条命令在同一主机创建两个 RAW 入口，分别终止 TLS 或 REALITY，再通过 Linux 抽象 Unix 套接字转到**同一个 XHTTP 入站**。两条线路都使用 HTTP/2。请保留相同路径，关闭 CDN 缓存和缓冲，各自回源到相应监听端口。另一台 VPS 可以透传 TCP 到主机。第二条命令仅打印 HAProxy 示例，不会修改远端。
+
+`--port` 和 `--download-listen` 是不同的本机端口。公网入口使用 `--upload-host`、`--client-port`、`--download-host` 和 `--download-port` 设置。REALITY 默认跟随监听端口，CDN 默认使用 443。下载域名可以通过 `--download-sni` 单独指定。CDN 边缘节点需要可信证书，回源 SNI 应与 `--domain` 匹配。严格验证回源证书时请指定 `--cert` 和 `--key`。双 REALITY 不需要证书，两个入口共用密钥和 short IDs。
+
+请使用支持 XHTTP 分离下载的 Xray 或 Mihomo。已实测 Xray 26.11.9 和 Mihomo 1.19.35。导出 sing-box 和 Surge 时会提示并跳过双入口节点。开启额外 VLESS 加密或 ML-DSA 验证时，Mihomo 导出也会提示并跳过该节点。
+
 ---
 
 ## 仓库目录结构与开发协作

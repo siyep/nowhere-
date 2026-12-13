@@ -126,10 +126,10 @@ func (x xrayCLI) routeSummary(v map[string]string) {
 	}
 }
 
-func (x xrayCLI) relayGuide(v map[string]string) {
+func (x xrayCLI) relayGuide(v map[string]string) error {
 	_, down, err := xhttp.Endpoints(v)
 	if err != nil {
-		return
+		return err
 	}
 	g := guide{x.out, x.ui, x.loc}
 	g.print("如下载经过另一台 VPS，在该机配置 HAProxy TCP 透传。将 MAIN_IP 换成主机地址，放行转发端口，不要创建第二个 XHTTP 节点。")
@@ -139,4 +139,5 @@ func (x xrayCLI) relayGuide(v map[string]string) {
 		port, _ = strconv.Atoi(v["N_DOWN_PORT"])
 	}
 	fmt.Fprintf(x.out, "listen adam-down-%s\n  bind *:%d\n  mode tcp\n  timeout connect 5s\n  timeout client 1h\n  timeout server 1h\n  server origin MAIN_IP:%s\n", v["N_TAG"], port, v["N_DOWN_PORT"])
+	return nil
 }

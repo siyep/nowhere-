@@ -527,6 +527,9 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 					return fmt.Errorf("invalid REALITY server name")
 				}
 				n.settings["N_SNI"] = options.SNI
+				if n.settings["N_ROUTE"] == "cdn-reality" {
+					delete(n.settings, "N_DOWN_SNI")
+				}
 				reality["target"], reality["serverNames"] = net.JoinHostPort(options.SNI, "443"), []string{options.SNI}
 			}
 			if options.RotateShortIDs {
