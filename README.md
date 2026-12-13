@@ -183,6 +183,18 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 
 ML-DSA-65 post-quantum authentication is **off by default** for new Vision and XHTTP nodes using REALITY, including split routes. Add `--mldsa on` to `adam xray add` or enable it in the wizard. Existing nodes keep their settings. Use `adam xray edit TAG --mldsa on` or `--mldsa off` (edit menu → 6) and reimport the updated link. Disabling removes the server seed and verification key. Enabling adds a large verification key to the link and can cause handshake failures with some targets. This setting is independent of X25519MLKEM768.
 
+### VLESS fallback for REALITY Vision
+
+Fallback is off by default. After a successful REALITY handshake, Xray can forward a nonmatching VLESS first packet to a trusted plaintext TCP service. Ordinary browsers and failed REALITY handshakes still go to the [REALITY target](https://xtls.github.io/config/transports/reality.html). This option does not change that target, XHTTP routing, or client links and exports.
+
+```console
+adam xray add --type vision --tag web --port 443 --sni example.org --fallback 127.0.0.1:8080
+adam xray edit web --fallback '[::1]:8081' --fallback-xver 1
+adam xray edit web --fallback off
+```
+
+Use the Vision wizard or edit option **7**. Setting a destination replaces the fallback list. Omitting the flag preserves it on edit. Set `--fallback-xver` with the destination only when the receiver accepts PROXY protocol (0 off by default, 1 text, 2 binary). The Caddy shortcut uses enabled HTTP sites on loopback with xver 0. The original Host must match the site. Adam neither opens a firewall port nor manages the backend. Verify the backend separately.
+
 ### XHTTP split routing
 
 In `adam xray add`, choose **3 → XHTTP CDN**. The default sends both directions through the CDN. Choose **2** at the route prompt to upload directly to the origin and download over HTTPS through the CDN. This reveals the origin address to anyone with the link. Use a client that supports Xray `downloadSettings` or Mihomo `xhttp-opts.download-settings`. Older clients can ignore the download route.

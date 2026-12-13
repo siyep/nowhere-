@@ -63,6 +63,7 @@ func contractXrayCli(t *testing.T, args []string) {
 	}
 	checkMLDSA("vision", false)
 	checkMLDSA("real", true)
+	verifyFallback(f, run, adam, xr)
 	f.reject(run("edit", "vision", "--mldsa", "invalid"), "accepted invalid ML-DSA mode")
 	f.reject(run("edit", "ss", "--mldsa", "on"), "accepted ML-DSA without REALITY")
 	f.success(run("edit", "vision", "--mldsa", "on"))
@@ -130,4 +131,65 @@ func contractXrayCli(t *testing.T, args []string) {
 	f.checkFile("/opt/adam-xray/xray", "-x", true)
 	f.success(f.terminal("yes\n", adam, "xray", "uninstall", "--purge"))
 	f.checkFile(xr, "-e", false)
+}
+
+func verifyFallback(f *fixture, run func(...string) result, adam, root string) {
+	file := root + "/conf.d/10-in-vision.json"
+	before := run("links", "vision")
+	f.success(before)
+	env := f.hash(root + "/nodes/vision.env")
+	check := func(dest string, xver int) {
+		data := f.read(file)
+		equal(f, strings.Contains(data, `"fallbacks"`), dest != "")
+		if dest != "" {
+			f.require(strings.Contains(data, `"dest": "`+dest+`"`), "wrong fallback destination")
+			f.require(strings.Contains(data, `"xver": `+strconv.Itoa(xver)), "wrong PROXY version")
+		}
+		link := run("links", "vision")
+		f.success(link)
+		equal(f, link.stdout, before.stdout)
+		equal(f, f.hash(root+"/nodes/vision.env"), env)
+	}
+	check("", 0)
+	f.reject(run("edit", "real", "--fallback", "127.0.0.1:8080"), "accepted XHTTP fallback")
+	f.reject(run("edit", "vision", "--fallback-xver", "2"), "missing fallback target")
+	f.success(run("edit", "vision", "--fallback", "127.0.0.1:8080", "--fallback-xver", "2"))
+	f.success(run("health"))
+	f.success(run("repair"))
+	check("127.0.0.1:8080", 2)
+	f.success(run("edit", "vision", "--fallback", "[::1]:8081", "--fallback-xver", "1"))
+	check("[::1]:8081", 1)
+	f.reject(run("edit", "vision", "--port", "8081"), "changed listener to its fallback port")
+	f.success(run("edit", "vision", "--fallback", "off"))
+	check("", 0)
+	f.success(f.terminal("7\n1\nbad\n127.0.0.1:8082\n3\n2\n", adam, "xray", "edit", "vision"))
+	check("127.0.0.1:8082", 2)
+	for _, lang := range []string{"zh", "en"} {
+		f.setenv("ADAM_LANG", lang)
+		added := f.terminal("1\n3\nsafe.invalid\n19561\n2\nn\ny\n127.0.0.1:8085\n0\nweb\n", adam, "xray", "add")
+		f.success(added)
+		prompt := "Enable VLESS fallback?"
+		if lang == "zh" {
+			prompt = "启用 VLESS 回落？"
+		}
+		f.require(strings.Contains(added.stdout, prompt), "missing localized Vision fallback prompt")
+		files := glob(root + "/conf.d/10-in-vision-*.json")
+		equal(f, len(files), 1)
+		f.require(strings.Contains(f.read(files[0]), `"dest": "127.0.0.1:8085"`), "missing wizard fallback")
+		tag := strings.TrimSuffix(strings.TrimPrefix(files[0], root+"/conf.d/10-in-"), ".json")
+		f.success(run("delete", tag))
+	}
+	f.mkdirAll("/etc/adam-caddy/sites")
+	f.write("/etc/adam-caddy/sites/demo.env", `SITE_ENABLED="1"
+SITE_MODE="http"
+SITE_DOMAIN="site.example.org"
+SITE_PORT="8083"
+`)
+	f.success(f.terminal("7\n1\n2\n", adam, "xray", "edit", "vision"))
+	check("127.0.0.1:8083", 0)
+	f.success(f.terminal("7\n2\n", adam, "xray", "edit", "vision"))
+	check("", 0)
+	f.success(run("add", "--type", "vision", "--tag", "fb", "--port", "19560", "--sni", "target.example.org", "--fallback", "localhost:8084"))
+	f.require(strings.Contains(f.read(root+"/conf.d/10-in-fb.json"), `"dest": "localhost:8084"`), "missing fallback on add")
+	f.success(run("delete", "fb"))
 }

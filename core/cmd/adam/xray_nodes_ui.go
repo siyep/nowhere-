@@ -191,11 +191,15 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 	g.heading(x.loc.T("热更新 / 编辑 Xray 节点") + " [" + tag + "]")
 	fmt.Fprintln(x.out, x.loc.T("类型:"), x.nodeType(kind), x.loc.T("端口:"), values["N_PORT"])
 	x.nodeFields(values)
-	selection, err := g.choose("请选择修改项", "0",
-		choice{"sni", "更换 REALITY 伪装站点 (SNI)"}, choice{"short", "一键轮换 REALITY shortIds + spiderX"},
-		choice{"fp", "更换客户端 uTLS 指纹 (fp)"}, choice{"port", "修改监听端口"},
-		choice{"xhttp", "一键轮换 XHTTP 路径 + xPaddingBytes"}, choice{"pq", "ML-DSA-65 可选后量子服务器认证（新节点默认关闭）"},
-		choice{"0", "取消"})
+	choices := []choice{
+		{"sni", "更换 REALITY 伪装站点 (SNI)"}, {"short", "一键轮换 REALITY shortIds + spiderX"},
+		{"fp", "更换客户端 uTLS 指纹 (fp)"}, {"port", "修改监听端口"},
+		{"xhttp", "一键轮换 XHTTP 路径 + xPaddingBytes"}, {"pq", "ML-DSA-65 可选后量子服务器认证（新节点默认关闭）"},
+	}
+	if kind == "vision" {
+		choices = append(choices, choice{"fallback", "配置 VLESS 回落"})
+	}
+	selection, err := g.choose("请选择修改项", "0", append(choices, choice{"0", "取消"})...)
 	if err != nil {
 		return err
 	}
@@ -238,6 +242,17 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 			return fmt.Errorf("%s", x.loc.T("仅 XHTTP 节点支持轮换路径与填充"))
 		}
 		edit.RotateXHTTP = true
+	case "fallback":
+		action, e := g.choose("配置 VLESS 回落", "0", choice{"set", "开启或替换回落目标"}, choice{"off", "关闭"}, choice{"0", "取消"})
+		if e != nil || action == "0" {
+			return e
+		}
+		if action == "off" {
+			edit.Fallback.Dest = "off"
+		} else {
+			port, _ := strconv.Atoi(values["N_PORT"])
+			edit.Fallback, err = x.fallbackWizard(port)
+		}
 	case "pq":
 		if !reality {
 			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持 ML-DSA-65 后量子签名"))
