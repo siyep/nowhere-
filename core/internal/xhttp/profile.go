@@ -74,7 +74,7 @@ func ValidSplit(v map[string]string) bool {
 // LinkExtra derives both paths from the current node, including after rotation.
 func LinkExtra(v map[string]string) (map[string]any, error) {
 	padding := v["N_XPAD"]
-	if v["N_XHTTP_TUNING"] == "" && v["N_UPLOAD_HOST"] == "" {
+	if v["N_ROUTE"] == "" && v["N_XHTTP_TUNING"] == "" && v["N_UPLOAD_HOST"] == "" {
 		return map[string]any{"xPaddingBytes": padding}, nil
 	}
 	p, err := Parse(v["N_XHTTP_TUNING"])
@@ -82,14 +82,16 @@ func LinkExtra(v map[string]string) (map[string]any, error) {
 		return nil, err
 	}
 	settings := p.Client(padding)
-	if v["N_UPLOAD_HOST"] != "" {
-		domain := v["N_DOMAIN"]
-		port, _ := strconv.Atoi(v["N_CPORT"])
-		settings["downloadSettings"] = map[string]any{
-			"address": domain, "port": port, "network": "xhttp", "security": "tls",
-			"tlsSettings":   map[string]any{"serverName": domain, "alpn": []string{"h2"}, "fingerprint": v["N_FP"]},
-			"xhttpSettings": map[string]any{"host": domain, "path": v["N_PATH"], "extra": map[string]any{"xPaddingBytes": padding, "xmux": p.XMux}},
+	if v["N_ROUTE"] != "" {
+		_, down, err := Endpoints(v)
+		if err != nil {
+			return nil, err
 		}
+		settings["downloadSettings"] = down.Download(v, p)
+	} else if v["N_UPLOAD_HOST"] != "" {
+		port, _ := strconv.Atoi(v["N_CPORT"])
+		down := Endpoint{Address: v["N_DOMAIN"], SNI: v["N_DOMAIN"], Port: port}
+		settings["downloadSettings"] = down.Download(v, p)
 	}
 	return settings, nil
 }

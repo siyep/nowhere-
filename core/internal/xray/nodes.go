@@ -30,6 +30,8 @@ import (
 )
 
 type NodeOptions struct {
+	Route, DownloadHost, DownloadSNI                                 string
+	DownloadPort, DownloadListen                                     int
 	UploadHost, Tuning                                               string
 	profile                                                          xhttp.Profile
 	Tag, Type, Name, Listen, SNI, Fingerprint, Domain, Path, Padding string
@@ -40,16 +42,19 @@ type NodeOptions struct {
 }
 
 type NodeEdit struct {
+	DownloadListen                        int
 	Name, SNI, Fingerprint, Path, Padding string
 	Port                                  int
 	RotateShortIDs, RotateXHTTP, RotatePQ bool
 }
 
 type NodeInfo struct {
-	Tag  string `json:"tag"`
-	Type string `json:"type"`
-	Name string `json:"name"`
-	Port int    `json:"port"`
+	Route          string `json:"route,omitempty"`
+	DownloadListen int    `json:"download_listen,omitempty"`
+	Tag            string `json:"tag"`
+	Type           string `json:"type"`
+	Name           string `json:"name"`
+	Port           int    `json:"port"`
 }
 
 // CertificateSetupError reports a certificate failure before a node is published.
@@ -66,7 +71,7 @@ func Nodes() ([]NodeInfo, error) {
 	records, err := loadNodes()
 	info := make([]NodeInfo, 0, len(records))
 	for _, n := range records {
-		info = append(info, NodeInfo{n.tag, n.settings["N_TYPE"], n.settings["N_NAME"], parsePort(n.settings["N_PORT"])})
+		info = append(info, NodeInfo{Tag: n.tag, Type: n.settings["N_TYPE"], Name: n.settings["N_NAME"], Port: parsePort(n.settings["N_PORT"]), Route: n.settings["N_ROUTE"], DownloadListen: parsePort(n.settings["N_DOWN_PORT"])})
 	}
 	return info, err
 }
@@ -116,7 +121,7 @@ func SuggestNodePort(ctx context.Context, kind string, preferred int) (int, erro
 }
 
 func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (string, error) {
-	if (options.Type == "vision" || options.Type == "xhttp-reality") && (options.SNI == "" || options.SNI == "auto") {
+	if ((options.Route == "" && (options.Type == "vision" || options.Type == "xhttp-reality")) || strings.Contains(options.Route, "reality")) && (options.SNI == "" || options.SNI == "auto") {
 		options.SNI = selectRealitySite(ctx)
 	}
 	if err := normalizeNode(&options); err != nil {
@@ -144,6 +149,11 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 		}
 		if err := CheckNodePort(ctx, options.Type, options.Port); err != nil {
 			return err
+		}
+		if options.Route != "" {
+			if err := CheckNodePort(ctx, options.Type, options.DownloadListen); err != nil {
+				return err
+			}
 		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
 			cert, err := acme.IssueWithDNS(ctx, ctl, options.Issuer, options.Domain, options.Email, options.DNS)
@@ -184,7 +194,10 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 }
 
 func normalizeNode(o *NodeOptions) error {
-	if o.Type != "xhttp-cdn" && o.Type != "xhttp-tls" && (o.UploadHost != "" || o.Tuning != "") {
+	if err := o.normalizeRoute(); err != nil {
+		return err
+	}
+	if o.Route == "" && o.Type != "xhttp-cdn" && o.Type != "xhttp-tls" && (o.UploadHost != "" || o.Tuning != "") {
 		return fmt.Errorf("split and tuning require xhttp-cdn or xhttp-tls")
 	}
 	if o.Tag != "" && !validTag(o.Tag) || strings.ContainsAny(o.Name, "\r\n\x00") {
@@ -214,6 +227,9 @@ func normalizeNode(o *NodeOptions) error {
 		}
 		if o.Type == "xhttp-tls" && o.Issuer == "" {
 			o.Issuer = "letsencrypt-http"
+		}
+		if o.Route != "" {
+			break
 		}
 		o.profile, err = xhttp.Parse(o.Tuning)
 		if err != nil {
@@ -403,30 +419,24 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 		values["N_PATH"], values["N_XPAD"] = options.Path, options.Padding
 		stream["network"] = "xhttp"
 		extra := map[string]any{"xPaddingBytes": options.Padding}
-		if options.Type == "xhttp-cdn" || options.Type == "xhttp-tls" {
+		if options.Route != "" || options.Type == "xhttp-cdn" || options.Type == "xhttp-tls" {
 			extra = options.profile.Server(options.Padding)
 			raw, _ := json.Marshal(options.profile)
 			values["N_XHTTP_TUNING"] = string(raw)
-			if options.UploadHost != "" {
+			if options.Route == "" && options.UploadHost != "" {
 				values["N_UPLOAD_HOST"] = options.UploadHost
 			}
 		}
 		stream["xhttpSettings"] = map[string]any{"path": options.Path, "mode": "auto", "extra": extra}
 	}
+	if options.Route != "" {
+		return splitFragment(ctx, n, options, inbound)
+	}
 	switch options.Type {
 	case "vision", "xhttp-reality":
-		key, err := ecdh.X25519().GenerateKey(rand.Reader)
+		reality, err := newReality(ctx, values, options.SNI, true)
 		if err != nil {
 			return nil, err
-		}
-		values["N_PBK"] = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
-		reality := map[string]any{
-			"show": false, "target": net.JoinHostPort(options.SNI, "443"), "xver": 0, "serverNames": []string{options.SNI},
-			"privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "maxTimeDiff": 60000,
-		}
-		rotateReality(values, reality)
-		if seed, verify, err := generatedPair(ctx, "mldsa65", "", "seed", "verify", pqPattern); err == nil {
-			reality["mldsa65Seed"], values["N_PQV"] = seed, verify
 		}
 		stream["security"], stream["realitySettings"] = "reality", reality
 	case "xhttp-cdn", "xhttp-tls":
@@ -434,9 +444,7 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 			values["N_CPORT"] = strconv.Itoa(options.ClientPort)
 		}
 		if options.Origin != "plain" {
-			tls := map[string]any{"alpn": []string{"h2", "http/1.1"}, "certificates": []map[string]string{{
-				"certificateFile": filepath.Join(certDir, n.tag, "fullchain.pem"), "keyFile": filepath.Join(certDir, n.tag, "privkey.pem"),
-			}}}
+			tls := nodeTLS(n.tag)
 			if options.Type == "xhttp-tls" {
 				tls["serverName"] = options.Domain
 			}
@@ -496,7 +504,8 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 			return fmt.Errorf("Xray node %s has invalid JSON", tag)
 		}
 		inbounds, _ := document["inbounds"].([]any)
-		if len(inbounds) != 1 {
+		dual := n.settings["N_ROUTE"] != ""
+		if (!dual && len(inbounds) != 1) || (dual && len(inbounds) != 3) {
 			return fmt.Errorf("Xray node %s must have a single inbound", tag)
 		}
 		inbound, ok := inbounds[0].(map[string]any)
@@ -504,7 +513,7 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 			return fmt.Errorf("Xray node %s has an invalid inbound", tag)
 		}
 		stream, _ := inbound["streamSettings"].(map[string]any)
-		reality, _ := stream["realitySettings"].(map[string]any)
+		reality := frontReality(inbounds)
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
 		if options.SNI != "" || options.RotateShortIDs || options.RotatePQ {
 			if reality == nil {
@@ -553,12 +562,26 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				n.settings["N_XPAD"], extra["xPaddingBytes"] = options.Padding, options.Padding
 			}
 		}
-		if options.Port != 0 {
-			if !validPort(options.Port) {
+		if options.Port != 0 || options.DownloadListen != 0 {
+			if options.DownloadListen != 0 && (!dual || !validPort(options.DownloadListen)) {
+				return fmt.Errorf("invalid download listener")
+			}
+			if options.Port != 0 && !validPort(options.Port) {
 				return fmt.Errorf("invalid Xray listen port")
 			}
 			previous := listeners([]node{n}, nil)
-			n.settings["N_PORT"], inbound["port"] = strconv.Itoa(options.Port), options.Port
+			if options.Port != 0 {
+				n.settings["N_PORT"] = strconv.Itoa(options.Port)
+				if !dual {
+					inbound["port"] = options.Port
+				}
+			}
+			if options.DownloadListen != 0 {
+				n.settings["N_DOWN_PORT"] = strconv.Itoa(options.DownloadListen)
+			}
+			if dual && n.settings["N_PORT"] == n.settings["N_DOWN_PORT"] {
+				return fmt.Errorf("XHTTP listeners must be distinct")
+			}
 			if err := checkListeners(ctx, listeners([]node{n}, nil), previous, nil); err != nil {
 				return err
 			}
@@ -574,6 +597,11 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				return fmt.Errorf("invalid Xray node name")
 			}
 			n.settings["N_NAME"] = options.Name
+		}
+		if dual {
+			if err := syncSplit(n, document); err != nil {
+				return err
+			}
 		}
 		data, err := formatted(document)
 		if err != nil {
@@ -615,8 +643,19 @@ func Links(tag, host string) ([]string, error) {
 func nodeLink(n node, host string) (string, error) {
 	v := n.settings
 	kind, port := v["N_TYPE"], v["N_PORT"]
-	split := v["N_UPLOAD_HOST"] != ""
-	if split {
+	dual := v["N_ROUTE"] != ""
+	split := dual || v["N_UPLOAD_HOST"] != ""
+	if dual {
+		up, _, err := xhttp.Endpoints(v)
+		if err != nil {
+			return "", err
+		}
+		host, port = up.Address, strconv.Itoa(up.Port)
+		kind = "xhttp-cdn"
+		if up.Reality {
+			kind = "xhttp-reality"
+		}
+	} else if split {
 		if !xhttp.ValidSplit(v) {
 			return "", fmt.Errorf("invalid split endpoint for %s", n.tag)
 		}
@@ -690,6 +729,35 @@ func nodeLink(n node, host string) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown Xray node type %s", kind)
 	}
+	if dual {
+		q.Set("mode", "packet-up")
+		q.Set("host", q.Get("sni"))
+	}
 	link.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 	return link.String(), nil
+}
+
+func newReality(ctx context.Context, values map[string]string, sni string, pq bool) (object, error) {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	values["N_PBK"] = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+	reality := map[string]any{
+		"show": false, "target": net.JoinHostPort(sni, "443"), "xver": 0, "serverNames": []string{sni},
+		"privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "maxTimeDiff": 60000,
+	}
+	rotateReality(values, reality)
+	if pq {
+		if seed, verify, err := generatedPair(ctx, "mldsa65", "", "seed", "verify", pqPattern); err == nil {
+			reality["mldsa65Seed"], values["N_PQV"] = seed, verify
+		}
+	}
+	return reality, nil
+}
+
+func nodeTLS(tag string) object {
+	return map[string]any{"alpn": []string{"h2", "http/1.1"}, "certificates": []map[string]string{{
+		"certificateFile": filepath.Join(certDir, tag, "fullchain.pem"), "keyFile": filepath.Join(certDir, tag, "privkey.pem"),
+	}}}
 }
