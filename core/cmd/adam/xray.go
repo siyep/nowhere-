@@ -406,6 +406,8 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	fs.StringVar(&n.Domain, "domain", "", "TLS domain")
 	fs.StringVar(&n.Listen, "listen", "", "listen address")
 	fs.IntVar(&n.Port, "port", 0, "listen port")
+	fs.StringVar(&n.UploadHost, "upload-host", "", "direct TLS origin IP or DNS name for split XHTTP (download via --domain and --client-port)")
+	fs.StringVar(&n.Tuning, "xhttp-tuning", "", "XHTTP CDN/TLS transport limits and xmux as JSON")
 	fs.IntVar(&n.ClientPort, "client-port", 0, "CDN client port")
 	fs.StringVar(&n.Fingerprint, "fp", "", "client uTLS fingerprint")
 	fs.StringVar(&n.Path, "path", "", "XHTTP path")

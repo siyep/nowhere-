@@ -26,9 +26,12 @@ import (
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/service"
+	"github.com/siyep/nowhere-/core/internal/xhttp"
 )
 
 type NodeOptions struct {
+	UploadHost, Tuning                                               string
+	profile                                                          xhttp.Profile
 	Tag, Type, Name, Listen, SNI, Fingerprint, Domain, Path, Padding string
 	Method, Origin, Certificate, Key, Issuer, Email, Encryption      string
 	DNS                                                              acme.DNSOptions
@@ -181,6 +184,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 }
 
 func normalizeNode(o *NodeOptions) error {
+	if o.Type != "xhttp-cdn" && o.Type != "xhttp-tls" && (o.UploadHost != "" || o.Tuning != "") {
+		return fmt.Errorf("split and tuning require xhttp-cdn or xhttp-tls")
+	}
 	if o.Tag != "" && !validTag(o.Tag) || strings.ContainsAny(o.Name, "\r\n\x00") {
 		return fmt.Errorf("invalid Xray node tag or name")
 	}
@@ -209,7 +215,20 @@ func normalizeNode(o *NodeOptions) error {
 		if o.Type == "xhttp-tls" && o.Issuer == "" {
 			o.Issuer = "letsencrypt-http"
 		}
-		if o.Type == "xhttp-cdn" {
+		o.profile, err = xhttp.Parse(o.Tuning)
+		if err != nil {
+			return err
+		}
+		if o.UploadHost != "" {
+			if !xhttp.ValidUpload(o.UploadHost, o.Domain) {
+				return fmt.Errorf("provide a direct origin IP or DNS name distinct from the CDN domain")
+			}
+			o.UploadHost = strings.Trim(o.UploadHost, "[]")
+			if o.Origin == "plain" || (o.Type == "xhttp-cdn" && o.Certificate == "") {
+				return fmt.Errorf("split uploads require TLS with a client-trusted domain certificate")
+			}
+		}
+		if o.Type == "xhttp-cdn" || o.UploadHost != "" {
 			if o.ClientPort == 0 {
 				o.ClientPort = 443
 			}
@@ -383,7 +402,16 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 		}
 		values["N_PATH"], values["N_XPAD"] = options.Path, options.Padding
 		stream["network"] = "xhttp"
-		stream["xhttpSettings"] = map[string]any{"path": options.Path, "mode": "auto", "extra": map[string]any{"xPaddingBytes": options.Padding}}
+		extra := map[string]any{"xPaddingBytes": options.Padding}
+		if options.Type == "xhttp-cdn" || options.Type == "xhttp-tls" {
+			extra = options.profile.Server(options.Padding)
+			raw, _ := json.Marshal(options.profile)
+			values["N_XHTTP_TUNING"] = string(raw)
+			if options.UploadHost != "" {
+				values["N_UPLOAD_HOST"] = options.UploadHost
+			}
+		}
+		stream["xhttpSettings"] = map[string]any{"path": options.Path, "mode": "auto", "extra": extra}
 	}
 	switch options.Type {
 	case "vision", "xhttp-reality":
@@ -402,7 +430,7 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 		}
 		stream["security"], stream["realitySettings"] = "reality", reality
 	case "xhttp-cdn", "xhttp-tls":
-		if options.Type == "xhttp-cdn" {
+		if options.Type == "xhttp-cdn" || options.UploadHost != "" {
 			values["N_CPORT"] = strconv.Itoa(options.ClientPort)
 		}
 		if options.Origin != "plain" {
@@ -587,7 +615,13 @@ func Links(tag, host string) ([]string, error) {
 func nodeLink(n node, host string) (string, error) {
 	v := n.settings
 	kind, port := v["N_TYPE"], v["N_PORT"]
-	if kind == "xhttp-cdn" {
+	split := v["N_UPLOAD_HOST"] != ""
+	if split {
+		if !xhttp.ValidSplit(v) {
+			return "", fmt.Errorf("invalid split endpoint for %s", n.tag)
+		}
+		host = v["N_UPLOAD_HOST"]
+	} else if kind == "xhttp-cdn" {
 		host, port = v["N_DOMAIN"], v["N_CPORT"]
 	}
 	if !config.IsSafeHost(host) || parsePort(port) == 0 {
@@ -616,8 +650,12 @@ func nodeLink(n node, host string) (string, error) {
 		q.Set("type", "xhttp")
 		q.Set("path", v["N_PATH"])
 		q.Set("mode", "auto")
-		if v["N_XPAD"] != "" {
-			extra, _ := json.Marshal(map[string]string{"xPaddingBytes": v["N_XPAD"]})
+		if v["N_XPAD"] != "" || split {
+			settings, err := xhttp.LinkExtra(v)
+			if err != nil {
+				return "", err
+			}
+			extra, _ := json.Marshal(settings)
 			q.Set("extra", string(extra))
 		}
 	}
@@ -644,7 +682,7 @@ func nodeLink(n node, host string) (string, error) {
 		q.Set("host", v["N_DOMAIN"])
 		q.Set("fp", fp)
 		q.Set("alpn", "h2")
-		if kind == "xhttp-cdn" {
+		if kind == "xhttp-cdn" || split {
 			q.Set("mode", "packet-up")
 		}
 	case "venc":

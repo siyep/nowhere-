@@ -89,6 +89,11 @@ func prepareCertificate(n node, gid, threshold int, now time.Time) ([]fileChange
 		if err != nil {
 			return nil, err
 		}
+		if n.settings["N_UPLOAD_HOST"] != "" {
+			if err := leaf.VerifyHostname(domain); err != nil {
+				return nil, err
+			}
+		}
 		if !leaf.NotAfter.After(now) || leaf.NotBefore.After(now) {
 			return nil, fmt.Errorf("external certificate is outside its validity period")
 		}
