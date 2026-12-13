@@ -2,9 +2,11 @@
 package snell
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -91,6 +93,21 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 		}
 	}
 
+	logLevel := "info"
+	if settings, err := Settings(); err == nil && settings["SNELL_LOG_LEVEL"] == "verbose" {
+		logLevel = "verbose"
+	}
+	egressCap := make(map[string]bool, len(listeners))
+	anyExtraEgress := false
+	for _, node := range listeners {
+		if cfg, err := ReadConfig(node.path); err == nil && cfg.EgressInterface != "" {
+			egressCap[node.name] = true
+			if node.name != "snell" {
+				anyExtraEgress = true
+			}
+		}
+	}
+
 	backend, unitDir := control.Init, "/etc/adam/services"
 	switch backend {
 	case "systemd":
@@ -102,7 +119,7 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 		if backend == "systemd" && node.name != "snell" {
 			continue
 		}
-		if _, err := service.InstallUnit(backend, unitDir, unitSpec(node.name, node.path)); err != nil {
+		if _, err := service.InstallUnit(backend, unitDir, unitSpec(node.name, node.path, logLevel, egressCap[node.name])); err != nil {
 			return err
 		}
 	}
@@ -111,7 +128,7 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 	}
 	if backend == "systemd" {
 		if len(listeners) > 1 {
-			template := unitSpec("snell-port@", extraDir+"/%i.conf")
+			template := unitSpec("snell-port@", extraDir+"/%i.conf", logLevel, anyExtraEgress)
 			if _, err := service.InstallUnit(backend, unitDir, template); err != nil {
 				return err
 			}
@@ -163,11 +180,98 @@ func repairLocked(ctx context.Context, control service.Controller) error {
 	return errors.Join(result, health)
 }
 
-func unitSpec(name, path string) service.UnitSpec {
-	return service.UnitSpec{
-		Name: name, Description: "Snell Proxy Service", ExecStart: Binary + " -l info -c " + path,
-		User: "snell", Group: "snell", NetBindCap: true,
+func unitSpec(name, path, logLevel string, egressCap bool) service.UnitSpec {
+	if logLevel != "verbose" {
+		logLevel = "info"
 	}
+	return service.UnitSpec{
+		Name: name, Description: "Snell Proxy Service", ExecStart: Binary + " -l " + logLevel + " -c " + path,
+		User: "snell", Group: "snell", NetBindCap: true, NetRawCap: egressCap, NetAdminCap: egressCap,
+	}
+}
+
+// ListenFamilyStatus inspects listening IPv4/IPv6 sockets via ss, falling back to procfs.
+func ListenFamilyStatus(ctx context.Context, port int) (ipv4, ipv6, ok bool) {
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	out, err := (execx.Runner{}).Output(probeCtx, "ss", "-H", "-tln")
+	cancel()
+	if err == nil {
+		v4, v6 := parseSSListenFamilies(string(out), port)
+		return v4, v6, true
+	}
+	v4, err4 := procNetTCPHasListen("/proc/net/tcp", port)
+	v6, err6 := procNetTCPHasListen("/proc/net/tcp6", port)
+	if err4 != nil && err6 != nil {
+		return false, false, false
+	}
+	return v4, v6, true
+}
+
+func parseSSListenFamilies(output string, port int) (ipv4, ipv6 bool) {
+	for line := range strings.SplitSeq(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		endpoint := fields[3]
+		idx := strings.LastIndexByte(endpoint, ':')
+		if idx < 0 {
+			continue
+		}
+		p, err := strconv.Atoi(endpoint[idx+1:])
+		if err != nil || p != port {
+			continue
+		}
+		host := strings.Trim(endpoint[:idx], "[]")
+		host, _, _ = strings.Cut(host, "%")
+		if host == "*" {
+			ipv4, ipv6 = true, true
+			continue
+		}
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if addr.Is4() {
+			ipv4 = true
+		} else if addr.Is6() {
+			ipv6 = true
+		}
+	}
+	return ipv4, ipv6
+}
+
+func procNetTCPHasListen(path string, port int) (bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	return parseProcNetTCPListen(file, port), nil
+}
+
+func parseProcNetTCPListen(r *os.File, port int) bool {
+	scanner := bufio.NewScanner(r)
+	first := true
+	for scanner.Scan() {
+		if first {
+			first = false
+			continue
+		}
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 4 || fields[3] != "0A" {
+			continue
+		}
+		_, hexPort, found := strings.Cut(fields[1], ":")
+		if !found {
+			continue
+		}
+		if p, err := strconv.ParseUint(hexPort, 16, 16); err == nil && int(p) == port {
+			return true
+		}
+	}
+	return false
 }
 
 func disableOrphans(ctx context.Context, control service.Controller, admitted map[int]bool) error {

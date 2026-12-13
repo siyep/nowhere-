@@ -24,25 +24,67 @@ const versionPath = configDir + "/version.txt"
 const downloadAuditPath = configDir + "/download-sha256.txt"
 const supportedMajor = 6
 
+type AutoUpdateOutcome struct {
+	Updated    string
+	Available  string
+	NewerMajor string
+	Prerelease bool
+	NotifyOnly bool
+}
+
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
+	outcome, err := AutoUpdateDetailed(ctx, ctl)
+	return outcome.Updated, err
+}
+
+func AutoUpdateDetailed(ctx context.Context, ctl service.Controller) (AutoUpdateOutcome, error) {
+	var outcome AutoUpdateOutcome
 	info, err := os.Lstat(Binary)
 	if os.IsNotExist(err) {
-		return "", nil
+		return outcome, nil
 	}
 	if err != nil {
-		return "", err
+		return outcome, err
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return "", fmt.Errorf("Snell binary must be a regular executable")
+		return outcome, fmt.Errorf("Snell binary must be a regular executable")
 	}
 	state, err := config.ParseSafeEnvFile(statePath, nil)
 	if os.IsNotExist(err) {
-		return "", nil
+		return outcome, nil
 	}
 	if err != nil || state["SNELL_AUTO_UPDATE"] != "1" {
-		return "", err
+		return outcome, err
 	}
-	return updateLocked(ctx, ctl, state["SNELL_CHANNEL"], true, UpdateUI{})
+	channel := defaultValue(state["SNELL_CHANNEL"], "beta")
+	policy := state["SNELL_AUTO_UPDATE_POLICY"]
+	if policy == "stable-only" {
+		channel = "stable"
+	}
+	outcome.NotifyOnly = policy == "notify-only"
+	ui := UpdateUI{
+		Review: func(latest, preview, major string, newer bool) (bool, error) {
+			if major != "" {
+				outcome.NewerMajor = major
+				ctl.Report("官方已发布更高大版本 Snell（不自动跨大版本升级）：", major)
+			}
+			if newer {
+				outcome.Available = latest
+				outcome.Prerelease = isPrereleaseTag(latest)
+			}
+			if newer && policy == "notify-only" {
+				ctl.Report("检测到 Snell 新版本（当前为仅通知策略，未自动更新）：", latest)
+				return false, nil
+			}
+			if newer && outcome.Prerelease {
+				ctl.Report("注意：Snell 测试版可能存在协议变更，请同步更新 Surge 客户端，目标版本：", latest)
+			}
+			return newer, nil
+		},
+	}
+	updated, err := updateLocked(ctx, ctl, channel, true, ui)
+	outcome.Updated = updated
+	return outcome, err
 }
 
 func upgrade(ctx context.Context, ctl service.Controller, candidate, tag string) error {
@@ -110,14 +152,32 @@ func upgrade(ctx context.Context, ctl service.Controller, candidate, tag string)
 	return nil
 }
 
+func InstalledTag(ctx context.Context) (string, error) {
+	return installedTag(ctx)
+}
+
+func ReadVersionFile() (string, error) {
+	info, err := os.Lstat(versionPath)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 128 {
+		return "", fmt.Errorf("invalid Snell version file")
+	}
+	data, err := os.ReadFile(versionPath)
+	if err != nil {
+		return "", err
+	}
+	version := strings.TrimSpace(string(data))
+	if match := releaseTag.FindString(version); match != "" && match == version {
+		return version, nil
+	}
+	return "", fmt.Errorf("invalid Snell version record")
+}
+
 func installedTag(ctx context.Context) (string, error) {
-	if info, err := os.Lstat(versionPath); err == nil && info.Mode().IsRegular() && info.Size() <= 128 {
-		if data, err := os.ReadFile(versionPath); err == nil {
-			version := strings.TrimSpace(string(data))
-			if match := releaseTag.FindString(version); match != "" && match == version {
-				return version, nil
-			}
-		}
+	if version, err := ReadVersionFile(); err == nil {
+		return version, nil
 	}
 	return readVersion(ctx, Binary)
 }
@@ -198,8 +258,15 @@ func auditDownload(control service.Controller, localize func(string, ...any), pa
 		if err == nil {
 			sum := fmt.Sprintf("%x", hash.Sum(nil))
 			report("Snell SHA-256（本地计算，官方未提供摘要）：", "Snell SHA-256 (locally computed for audit):", sum)
-			record := fmt.Sprintf("%s %s %s\n", tag, arch, sum)
-			err = config.WriteAtomic(downloadAuditPath, []byte(record), 0o600)
+			record := fmt.Sprintf("%s %s %s %s\n", time.Now().UTC().Format(time.RFC3339), tag, arch, sum)
+			var existing []byte
+			if info, statErr := os.Lstat(downloadAuditPath); statErr == nil && info.Mode().IsRegular() && info.Size() <= 512<<10 {
+				existing, _ = os.ReadFile(downloadAuditPath)
+			}
+			if len(existing) > 0 && existing[len(existing)-1] != '\n' {
+				existing = append(existing, '\n')
+			}
+			err = config.WriteAtomic(downloadAuditPath, append(existing, []byte(record)...), 0o600)
 		}
 	}
 	if err != nil {

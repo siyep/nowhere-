@@ -26,8 +26,8 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 		return err
 	}
 	state["SNELL_CHANNEL"], err = g.choose("版本通道：", firstValue(settings["SNELL_CHANNEL"], "beta"),
-		choice{"beta", "beta - 跟随官方最新测试版（b / rc），正式版发布后自动转到正式版（默认）"},
-		choice{"stable", "stable - 只安装和跟随正式版"})
+		choice{"beta", "beta - 跟随官方最新测试版（b / rc）及正式版（默认）"},
+		choice{"stable", "stable - 仅安装和跟随正式版（稳定生产推荐）"})
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,16 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 			if !use {
 				cfg.Mode = "default"
 				g.print("继续使用默认加密模式")
+			} else {
+				loopbackOnly, err := g.confirm("将 unsafe-raw 限制为仅监听本机回环 127.0.0.1（强烈推荐）？", true)
+				if err != nil {
+					return err
+				}
+				if loopbackOnly {
+					cfg.ListenHost = "127.0.0.1"
+				} else {
+					cfg.AllowPublicUnsafeRaw = true
+				}
 			}
 		}
 		cfg.DNS, err = g.choose("出站 DNS 地址族偏好 dns-ip-preference：", "default",
@@ -94,6 +104,16 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 			choice{"prefer-ipv6", "prefer-ipv6 - 优先使用 IPv6"},
 			choice{"ipv4-only", "ipv4-only - 仅使用 IPv4"},
 			choice{"ipv6-only", "ipv6-only - 仅使用 IPv6"})
+		if err != nil {
+			return err
+		}
+		cfg.DNSServers, err = g.field("自定义上游 DNS 服务器（可选，逗号分隔 IP，回车跳过使用系统默认）", "",
+			func(v string) bool { return v == "" || snell.ValidDNSServers(v) }, "DNS 服务器 IP 格式不合法")
+		if err != nil {
+			return err
+		}
+		cfg.EgressInterface, err = g.field("指定出口网卡 egress-interface（可选，回车跳过使用默认路由）", "",
+			func(v string) bool { return v == "" || snell.ValidEgressInterface(v) }, "网卡名称不合法")
 		if err != nil {
 			return err
 		}
@@ -112,7 +132,7 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 		return err
 	}
 	if !snell.ValidNodeName(name) {
-		g.print("名称只能包含字母、数字和 . _ -，已使用默认值")
+		g.print("名称不能包含 = , # ; [ ] 引号或控制字符，已使用默认值")
 		name = fallback
 	}
 	state["SNELL_NODE_NAME"] = name
@@ -141,9 +161,21 @@ func (s snellCLI) printInstall(ctx context.Context, version string) error {
 		g.firewallProvisionHint(ctx, s.control.Runner.Err, !s.opts.AssumeYes)
 	}
 	for _, listener := range listeners {
-		fmt.Fprintf(s.out, "  %s : TCP %d · mode %s · %s %s\n", s.loc.T("监听"), listener.Port, listener.Mode, s.loc.T("DNS 偏好"), listener.DNS)
+		extra := ""
+		if listener.ListenHost != "" {
+			extra += " · bind " + listener.ListenHost
+		}
+		if listener.DNSServers != "" {
+			extra += " · dns " + listener.DNSServers
+		}
+		if listener.EgressInterface != "" {
+			extra += " · egress " + listener.EgressInterface
+		}
+		fmt.Fprintf(s.out, "  %s : TCP %d · mode %s · %s %s%s\n", s.loc.T("监听"), listener.Port, listener.Mode, s.loc.T("DNS 偏好"), listener.DNS, extra)
 	}
-	fmt.Fprintf(s.out, "  %s : %s (%s)\n", s.loc.T("自动更新"), s.loc.T(onOff(settings["SNELL_AUTO_UPDATE"] == "1")), settings["SNELL_CHANNEL"])
+	policy := firstValue(settings["SNELL_AUTO_UPDATE_POLICY"], "all")
+	fmt.Fprintf(s.out, "  %s : %s (%s / %s)\n", s.loc.T("自动更新"), s.loc.T(onOff(settings["SNELL_AUTO_UPDATE"] == "1")),
+		firstValue(settings["SNELL_CHANNEL"], "beta"), policy)
 	g.print("Surge 节点配置（粘贴到 [Proxy] 段）：")
 	if err := s.run("config", nil); err != nil {
 		return err

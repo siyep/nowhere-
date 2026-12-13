@@ -51,7 +51,11 @@ func (v Version) Compare(other Version) int {
 	case other.pre == "":
 		return -1
 	}
-	a, b := releaseSuffix.FindStringSubmatch(v.pre), releaseSuffix.FindStringSubmatch(other.pre)
+	vp, op := normalizePre(v.pre), normalizePre(other.pre)
+	if vp == op {
+		return 0
+	}
+	a, b := releaseSuffix.FindStringSubmatch(vp), releaseSuffix.FindStringSubmatch(op)
 	if a != nil && b != nil && a[1] == b[1] {
 		x, xErr := strconv.ParseUint(a[2], 10, 32)
 		y, yErr := strconv.ParseUint(b[2], 10, 32)
@@ -59,5 +63,9 @@ func (v Version) Compare(other Version) int {
 			return cmp.Compare(x, y)
 		}
 	}
-	return cmp.Compare(v.pre, other.pre)
+	return cmp.Compare(vp, op)
+}
+
+func normalizePre(pre string) string {
+	return strings.ToLower(strings.TrimPrefix(pre, "-"))
 }

@@ -44,15 +44,8 @@ func Render(values map[string]string, host, pin string) (Links, error) {
 	}
 	for _, listener := range listeners {
 		base := "nowhere://" + values["SHARED_KEY_VALUE"] + "@" + net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(listener.Port))
-		var params []string
-		if listener.Protocol == "udp" {
-			params = append(params, "net=udp")
-		}
-		params = append(params, shareParams...)
-		link := base
-		if len(params) > 0 {
-			link += "?" + strings.Join(params, "&")
-		}
+		params := append([]string{"net=" + listener.Protocol}, shareParams...)
+		link := base + "?" + strings.Join(params, "&")
 		link += "#" + escape(name)
 		if listener.Protocol == "udp" {
 			out.UDP = link

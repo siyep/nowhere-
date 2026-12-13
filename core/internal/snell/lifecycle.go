@@ -66,18 +66,20 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	}
 	channel := defaultValue(state["SNELL_CHANNEL"], defaultValue(settings["SNELL_CHANNEL"], "beta"))
 	priorTag := baseline
+	hasPriorTag := false
 	if installed {
-		if running, err := installedTag(ctx); err == nil && probeTag.MatchString(running) {
+		if running, err := installedTag(ctx); err == nil && releaseTag.FindString(running) == running {
 			version, err := netdl.ParseVersion(running)
 			if err == nil && version.Major() == supportedMajor {
 				priorTag = running
+				hasPriorTag = true
 			}
 		}
 	}
 	client := netdl.New().SameOrigin()
-	arch := releaseArchitecture()
-	if arch == "" {
-		return "", fmt.Errorf("unsupported Snell architecture")
+	arch, err := requireReleaseArchitecture()
+	if err != nil {
+		return "", err
 	}
 	if tag == "" {
 		options, err := discover(ctx, client, arch, priorTag)
@@ -97,6 +99,11 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 				state["SNELL_CHANNEL"], tag = "beta", preview
 			}
 		}
+		if tag == "" && !installed {
+			if found, _ := client.Head(ctx, archiveURL(baseline, arch)); found {
+				tag = baseline
+			}
+		}
 		if tag == "" && ui.ManualTag != nil {
 			tag, err = ui.ManualTag()
 			if err != nil || tag == "" {
@@ -108,9 +115,6 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 			if installed {
 				return "", nil
 			}
-			if found, _ := client.Head(ctx, archiveURL(baseline, arch)); found {
-				tag = baseline
-			}
 		}
 	}
 	if _, err := supportedTag(tag); err != nil {
@@ -119,7 +123,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	if ui.Resolved != nil {
 		ui.Resolved(tag, arch)
 	}
-	if installed && priorTag != baseline && next == (Config{}) && len(state) == 0 {
+	if installed && hasPriorTag && next == (Config{}) && len(state) == 0 {
 		current, _ := netdl.ParseVersion(priorTag)
 		target, _ := netdl.ParseVersion(tag)
 		if current.Compare(target) >= 0 {
@@ -251,9 +255,9 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 		}
 		return "", err
 	}
-	arch := releaseArchitecture()
-	if arch == "" {
-		return "", fmt.Errorf("unsupported Snell architecture")
+	arch, err := requireReleaseArchitecture()
+	if err != nil {
+		return "", err
 	}
 
 	client := netdl.New().SameOrigin()
@@ -294,14 +298,31 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 
 func supportedTag(tag string) (netdl.Version, error) {
 	version, err := netdl.ParseVersion(tag)
-	if err != nil || !probeTag.MatchString(tag) || version.Major() != supportedMajor {
+	if err != nil || releaseTag.FindString(tag) != tag || version.Major() != supportedMajor {
 		return version, fmt.Errorf("a Snell 6 release tag is required")
 	}
 	return version, nil
 }
 
+// ValidReleaseTag reports whether tag is a supported Snell v6 release tag.
+func ValidReleaseTag(tag string) bool {
+	normalized := "v" + strings.TrimPrefix(strings.TrimSpace(tag), "v")
+	_, err := supportedTag(normalized)
+	return err == nil
+}
+
 func releaseArchitecture() string {
-	return map[string]string{"amd64": "amd64", "arm64": "aarch64", "386": "i386", "arm": "armv7l"}[runtime.GOARCH]
+	return map[string]string{"amd64": "amd64", "arm64": "aarch64", "386": "i386"}[runtime.GOARCH]
+}
+
+func requireReleaseArchitecture() (string, error) {
+	if arch := releaseArchitecture(); arch != "" {
+		return arch, nil
+	}
+	if runtime.GOARCH == "arm" {
+		return "", fmt.Errorf("Snell v6 does not provide linux-armv7l builds (supported Linux architectures: amd64, aarch64, i386)")
+	}
+	return "", fmt.Errorf("unsupported Snell architecture %q", runtime.GOARCH)
 }
 
 func restoreSettings(data []byte) error {
@@ -327,10 +348,25 @@ func Status(ctx context.Context, control service.Controller) error {
 }
 
 func Logs(ctx context.Context, control service.Controller, follow bool) error {
+	return LogsForPort(ctx, control, 0, follow)
+}
+
+func LogsForPort(ctx context.Context, control service.Controller, port int, follow bool) error {
 	if control.Init != "systemd" {
 		return fmt.Errorf("Snell logs use the host's syslog on this init system")
 	}
-	args := []string{"-u", "snell", "-u", "snell-port@*", "--no-pager", "-n", "50"}
+	var args []string
+	if port == 0 {
+		args = []string{"-u", "snell", "-u", "snell-port@*"}
+	} else {
+		primary, _ := ports.SnellPorts(ports.Paths{SnellConf: mainConfig, SnellPortDir: extraDir})
+		if port == primary {
+			args = []string{"-u", "snell"}
+		} else {
+			args = []string{"-u", "snell-port@" + strconv.Itoa(port)}
+		}
+	}
+	args = append(args, "--no-pager", "-n", "50")
 	if follow {
 		args = append(args, "-f")
 	}
@@ -342,9 +378,9 @@ func Version(ctx context.Context) (string, error) {
 }
 
 func ReleaseInfo(ctx context.Context, current, channel string) (latestTag, major string, err error) {
-	arch := releaseArchitecture()
-	if arch == "" {
-		return "", "", fmt.Errorf("unsupported Snell architecture")
+	arch, err := requireReleaseArchitecture()
+	if err != nil {
+		return "", "", err
 	}
 	options, err := discover(ctx, netdl.New().SameOrigin(), arch, current)
 	return latest(options, supportedMajor, channel == "stable"), newerMajor(options), err
@@ -487,5 +523,6 @@ func ApplyLocked(ctx context.Context, control service.Controller, next Config) e
 	} else if err != nil {
 		return err
 	}
-	return configureLocked(ctx, control, "edit", next)
+	_, err = configureLocked(ctx, control, "edit", 0, next)
+	return err
 }

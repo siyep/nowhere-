@@ -52,6 +52,17 @@ func contractSnellRepair(t *testing.T, args []string) {
 	f.success(f.grep("", "-Fxq", "openrc snell restart", os.Getenv("TEST_CALLS")))
 	f.success(f.grep("", "-Fxq", "openrc snell-port@18001 restart", os.Getenv("TEST_CALLS")))
 	f.success(f.grep("", "-Fxq", "capabilities=\"cap_net_bind_service\"", "/etc/init.d/snell"))
+
+	// Configuring egress-interface injects CAP_NET_RAW and CAP_NET_ADMIN only on the affected unit.
+	f.write("/etc/snell/snell-server.conf", "listen = 0.0.0.0:18000,[::]:18000\npsk = fixture-passphrase\negress-interface = eth0\n")
+	f.setenv("SVC_INIT_OVERRIDE", "systemd")
+	f.success(f.command(adam, "snell", "repair"))
+	f.success(f.grep("", "-Fxq", "AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN", "/etc/systemd/system/snell.service"))
+	f.success(f.grep("", "-Fxq", "AmbientCapabilities=CAP_NET_BIND_SERVICE", "/etc/systemd/system/snell-port@.service"))
+	f.setenv("SVC_INIT_OVERRIDE", "openrc")
+	f.success(f.command(adam, "snell", "repair"))
+	f.success(f.grep("", "-Fxq", "capabilities=\"cap_net_bind_service cap_net_raw cap_net_admin\"", "/etc/init.d/snell"))
+	f.success(f.grep("", "-Fxq", "capabilities=\"cap_net_bind_service\"", "/etc/init.d/snell-port@18001"))
 }
 
 func stubSnellRepairSystemctl(f *fixture, program string, args []string) int {

@@ -207,6 +207,7 @@ type UnitSpec struct {
 	ReadWriteDir string
 	NetBindCap   bool
 	NetRawCap    bool
+	NetAdminCap  bool
 	EnvFile      string
 	Environment  []string
 }
@@ -234,6 +235,9 @@ func (s UnitSpec) capabilities() string {
 	}
 	if s.NetRawCap {
 		caps = append(caps, "CAP_NET_RAW")
+	}
+	if s.NetAdminCap {
+		caps = append(caps, "CAP_NET_ADMIN")
 	}
 	return strings.Join(caps, " ")
 }
