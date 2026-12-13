@@ -177,3 +177,35 @@ func TestRestartFailureRestoresExistingBinary(t *testing.T) {
 		t.Fatalf("previous binary was not restored: %q, %v", data, err)
 	}
 }
+
+func TestUnitSpecNetRawAndAdminCapabilities(t *testing.T) {
+	dir := t.TempDir()
+	spec := UnitSpec{
+		Name: "snell", Description: "Snell Proxy Service",
+		ExecStart: "/usr/local/bin/snell-server -l info -c /etc/snell/snell-server.conf",
+		User:      "snell", Group: "snell", NetBindCap: true, NetRawCap: true, NetAdminCap: true,
+	}
+	sdPath, err := InstallUnit("systemd", filepath.Join(dir, "systemd"), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSD, _ := os.ReadFile(sdPath)
+	for _, want := range []string{
+		"LimitNOFILE=1048576",
+		"PrivateTmp=true",
+		"AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN",
+		"CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN",
+	} {
+		if !strings.Contains(string(rawSD), want) {
+			t.Fatalf("missing %q in systemd unit:\n%s", want, rawSD)
+		}
+	}
+	orcPath, err := InstallUnit("openrc", filepath.Join(dir, "openrc"), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawORC, _ := os.ReadFile(orcPath)
+	if !strings.Contains(string(rawORC), `capabilities="cap_net_bind_service cap_net_raw cap_net_admin"`) {
+		t.Fatalf("missing OpenRC capabilities in unit:\n%s", rawORC)
+	}
+}

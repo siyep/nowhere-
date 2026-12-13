@@ -47,6 +47,17 @@ func contractSnellUpdate(t *testing.T, args []string) {
 	f.success(f.command(adam, "maintain"))
 	equal(f, f.readText("/etc/snell/version.txt"), "v6.0.0b1")
 	f.checkFile(bin+".previous", "-e", false)
+	// stable-only policy on beta channel skips prerelease auto-updates.
+	f.write("/etc/snell/adam-snell.env", "SNELL_AUTO_UPDATE=\"1\"\nSNELL_CHANNEL=\"beta\"\nSNELL_AUTO_UPDATE_POLICY=\"stable-only\"\n")
+	f.success(f.command(adam, "maintain"))
+	equal(f, f.readText("/etc/snell/version.txt"), "v6.0.0b1")
+	f.checkFile(bin+".previous", "-e", false)
+	// notify-only policy records availability without restarting or replacing the binary.
+	f.write("/etc/snell/adam-snell.env", "SNELL_AUTO_UPDATE=\"1\"\nSNELL_CHANNEL=\"beta\"\nSNELL_AUTO_UPDATE_POLICY=\"notify-only\"\n")
+	f.success(f.command(adam, "maintain"))
+	equal(f, f.readText("/etc/snell/version.txt"), "v6.0.0b1")
+	f.checkFile(bin+".previous", "-e", false)
+	f.success(f.grep("", "-Fq", "Snell update available: v6.0.0b2 (notify-only policy", "/var/log/adam-maintain.log"))
 	f.write("/etc/snell/adam-snell.env", "SNELL_AUTO_UPDATE=\"1\"\nSNELL_CHANNEL=\"beta\"\n")
 	f.success(f.commandWith([]string{"FAIL_NEW_SNELL=1"}, "", false, adam, "maintain"))
 	equal(f, f.commandWith(nil, "", true, bin, "-v").ignoreFailure().text(), "Snell Server v6.0.0b1")
@@ -57,11 +68,17 @@ func contractSnellUpdate(t *testing.T, args []string) {
 	f.success(updated)
 	sum := f.hash(bin)
 	f.success(f.grep(updated.stdout, "-Fq", sum))
-	audit := strings.Fields(f.readText("/etc/snell/download-sha256.txt"))
-	f.require(len(audit) == 3 && audit[0] == "v6.0.0b2" && audit[2] == sum, "unexpected Snell audit record")
+	rawAudit := strings.TrimSpace(f.readText("/etc/snell/download-sha256.txt"))
+	auditLines := strings.Split(rawAudit, "\n")
+	f.require(len(auditLines) >= 2, "expected append-only Snell audit history with at least 2 entries")
+	lastAudit := strings.Fields(auditLines[len(auditLines)-1])
+	f.require(len(lastAudit) == 4 && lastAudit[1] == "v6.0.0b2" && lastAudit[3] == sum, "unexpected Snell audit record")
+	_, tsErr := time.Parse(time.RFC3339, lastAudit[0])
+	f.require(tsErr == nil, "expected RFC3339 timestamp in Snell audit record")
 	equal(f, f.commandWith(nil, "", true, bin, "-v").ignoreFailure().text(), "Snell Server v6.0.0b2")
 	equal(f, f.readText("/etc/snell/version.txt"), "v6.0.0b2")
 	f.success(f.grep("", "-Fq", "Snell updated to v6.0.0b2", "/var/log/adam-maintain.log"))
+	f.success(f.grep("", "-Fq", "Snell updated to prerelease v6.0.0b2", "/var/log/adam-maintain.log"))
 }
 
 func stubSnellUpdateBin(f *fixture, program string, args []string) int {

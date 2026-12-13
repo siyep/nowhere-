@@ -43,6 +43,7 @@ func (m Manager) Daily(ctx context.Context) error {
 			}
 		}
 	}
+	var snellOutcome snell.AutoUpdateOutcome
 	for _, update := range []struct {
 		name, flag string
 		run        func(context.Context, service.Controller) (string, error)
@@ -50,7 +51,9 @@ func (m Manager) Daily(ctx context.Context) error {
 		{"Nowhere", "MAINT_NOWHERE_AUTO", nowhere.AutoUpdate},
 		{"Snell", "", func(ctx context.Context, control service.Controller) (string, error) {
 			control.Runner.Out = m.Output
-			return snell.AutoUpdate(ctx, control)
+			outcome, err := snell.AutoUpdateDetailed(ctx, control)
+			snellOutcome = outcome
+			return outcome.Updated, err
 		}},
 		{"Xray", "", xray.AutoUpdate},
 		{"Realm", "MAINT_REALM_AUTO", realm.AutoUpdate},
@@ -79,6 +82,30 @@ func (m Manager) Daily(ctx context.Context) error {
 			}
 		case version != "":
 			m.log(ctx, "[daily] "+update.name+" updated to "+version)
+		}
+		if update.name == "Snell" && (snellOutcome.NewerMajor != "" ||
+			(snellOutcome.NotifyOnly && snellOutcome.Available != "") ||
+			(snellOutcome.Updated != "" && snellOutcome.Prerelease)) {
+			notifier, nErr := LoadNotifier(NotifyPath)
+			if nErr != nil {
+				m.log(ctx, nErr.Error())
+			}
+			notify := func(title, msg string) {
+				m.log(ctx, "[daily] "+msg)
+				if nErr == nil {
+					m.alert(ctx, notifier, title, msg)
+				}
+			}
+			if snellOutcome.NewerMajor != "" {
+				notify("Snell New Major Release", "Snell new major release detected: "+snellOutcome.NewerMajor+" (manual upgrade required).")
+			}
+			if snellOutcome.NotifyOnly && snellOutcome.Available != "" {
+				notify("Snell Update Available", "Snell update available: "+snellOutcome.Available+" (notify-only policy; skipped automatic restart).")
+			}
+			if snellOutcome.Updated != "" && snellOutcome.Prerelease {
+				notify("Snell Beta Updated", "Snell updated to prerelease "+snellOutcome.Updated+"; update Surge clients to avoid protocol mismatch.")
+			}
+			snellOutcome = snell.AutoUpdateOutcome{}
 		}
 		if update.flag == "MAINT_NOWHERE_AUTO" && (version != "" || errors.Is(err, service.ErrRolledBack)) {
 			notifier, nErr := LoadNotifier(NotifyPath)

@@ -106,3 +106,37 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
+
+func TestParseVersionPrereleaseOrdering(t *testing.T) {
+	ordered := []string{"v6.0.0b1", "v6.0.0b4", "v6.0.0rc", "v6.0.0rc1", "v6.0.0rc2", "v6.0.0rc10", "v6.0.0"}
+	for i := 0; i < len(ordered)-1; i++ {
+		left, err := ParseVersion(ordered[i])
+		if err != nil {
+			t.Fatalf("ParseVersion(%q) failed: %v", ordered[i], err)
+		}
+		right, err := ParseVersion(ordered[i+1])
+		if err != nil {
+			t.Fatalf("ParseVersion(%q) failed: %v", ordered[i+1], err)
+		}
+		if left.Compare(right) >= 0 {
+			t.Errorf("expected %q < %q, got Compare=%d", ordered[i], ordered[i+1], left.Compare(right))
+		}
+	}
+
+	for _, pair := range [][2]string{
+		{"v6.0.0b4", "v6.0.0RC2"},
+		{"v6.0.0b4", "v6.0.0-rc"},
+		{"v6.0.0-rc", "v6.0.0-rc.2"},
+		{"v6.0.0-beta.2", "v6.0.0-beta.10"},
+		{"v6.0.0-rc.2", "v6.0.0"},
+	} {
+		left, errL := ParseVersion(pair[0])
+		right, errR := ParseVersion(pair[1])
+		if errL != nil || errR != nil {
+			t.Fatalf("parse failed for %v: %v / %v", pair, errL, errR)
+		}
+		if left.Compare(right) >= 0 {
+			t.Errorf("expected %q < %q, got Compare=%d", pair[0], pair[1], left.Compare(right))
+		}
+	}
+}

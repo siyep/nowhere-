@@ -33,7 +33,7 @@ func TestRenderExplicitShareLinksAndServiceURLs(t *testing.T) {
 		t.Fatalf("Render tls=2 failed: %v", err)
 	}
 	// Share links must always emit explicit morph/grade/cipher to prevent client default drift.
-	wantTCP := "nowhere://" + key + "@" + host + ":19666?morph=1&grade=core&cipher=aes#Nowhere-" + host
+	wantTCP := "nowhere://" + key + "@" + host + ":19666?net=tcp&morph=1&grade=core&cipher=aes#Nowhere-" + host
 	if links.TCP != wantTCP {
 		t.Fatalf("TCP share link = %q, want %q", links.TCP, wantTCP)
 	}
@@ -70,8 +70,8 @@ func TestRenderExplicitShareLinksAndServiceURLs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render full/chacha failed: %v", err)
 	}
-	if !strings.Contains(linksFull.TCP, "?morph=1&grade=full&cipher=chacha#Nowhere-"+host) {
-		t.Fatalf("full/chacha TCP share link = %q, want ?morph=1&grade=full&cipher=chacha", linksFull.TCP)
+	if !strings.Contains(linksFull.TCP, "?net=tcp&morph=1&grade=full&cipher=chacha#Nowhere-"+host) {
+		t.Fatalf("full/chacha TCP share link = %q, want ?net=tcp&morph=1&grade=full&cipher=chacha", linksFull.TCP)
 	}
 
 	// Morph disabled emits morph=0 explicitly.
@@ -93,8 +93,8 @@ func TestRenderExplicitShareLinksAndServiceURLs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render morph=0 failed: %v", err)
 	}
-	if !strings.Contains(linksOff.TCP, "?morph=0#Nowhere-"+host) {
-		t.Fatalf("morph=0 TCP share link = %q, want ?morph=0", linksOff.TCP)
+	if !strings.Contains(linksOff.TCP, "?net=tcp&morph=0#Nowhere-"+host) {
+		t.Fatalf("morph=0 TCP share link = %q, want ?net=tcp&morph=0", linksOff.TCP)
 	}
 }
 

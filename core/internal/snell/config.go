@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
@@ -14,29 +15,232 @@ import (
 )
 
 type Config struct {
-	Port        int
-	PSK         string
-	Mode        string
-	DNS         string
-	GeneratePSK bool
+	Port                 int
+	ListenHost           string
+	PSK                  string
+	Mode                 string
+	DNS                  string // dns-ip-preference
+	DNSServers           string // dns (comma-separated upstream IPs; "-" or "none" clears)
+	EgressInterface      string // egress-interface ("-" or "none" clears)
+	GeneratePSK          bool
+	AllowPublicUnsafeRaw bool
 }
 
 var pskPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{12,255}$`)
 var iniKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var ifacePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,15}$`)
+var legacyConfigKeys = []string{"obfs", "obfs-host", "ipv6"}
+
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 func ReadConfig(path string) (Config, error) {
 	values, err := config.ReadINI(path)
 	if err != nil {
 		return Config{}, err
 	}
-	address, _, _ := strings.Cut(values["listen"], ",")
-	i := strings.LastIndexByte(address, ':')
-	p, err := strconv.Atoi(strings.TrimSpace(address[i+1:]))
-	if i < 0 || err != nil || p < 1 || p > 65535 {
-		return Config{}, fmt.Errorf("invalid Snell listen port")
+	port, hosts, err := parseListen(values["listen"])
+	if err != nil {
+		return Config{}, err
 	}
-	return Config{Port: p, PSK: values["psk"], Mode: defaultValue(values["mode"], "default"),
-		DNS: defaultValue(values["dns-ip-preference"], "default")}, nil
+	listenHost := ""
+	if !IsWildcardListen(values["listen"]) {
+		listenHost = strings.Join(hosts, ",")
+	}
+	return Config{
+		Port:            port,
+		ListenHost:      listenHost,
+		PSK:             values["psk"],
+		Mode:            defaultValue(values["mode"], "default"),
+		DNS:             defaultValue(values["dns-ip-preference"], "default"),
+		DNSServers:      values["dns"],
+		EgressInterface: values["egress-interface"],
+	}, nil
+}
+
+func ReadRawListen(path string) (string, error) {
+	values, err := config.ReadINI(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(values["listen"]), nil
+}
+
+func LegacyKeysPresent(path string) ([]string, error) {
+	values, err := config.ReadINI(path)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, key := range legacyConfigKeys {
+		if _, ok := values[key]; ok {
+			found = append(found, key)
+		}
+	}
+	return found, nil
+}
+
+func parseListen(raw string) (int, []string, error) {
+	entries := ListenAddresses(raw)
+	if len(entries) == 0 {
+		return 0, nil, fmt.Errorf("invalid Snell listen port")
+	}
+	var primary int
+	var hosts []string
+	for idx, entry := range entries {
+		i := strings.LastIndexByte(entry, ':')
+		if i < 0 {
+			return 0, nil, fmt.Errorf("invalid Snell listen port")
+		}
+		p, err := strconv.Atoi(strings.TrimSpace(entry[i+1:]))
+		if err != nil || p < 1 || p > 65535 {
+			return 0, nil, fmt.Errorf("invalid Snell listen port")
+		}
+		if idx == 0 {
+			primary = p
+		}
+		host := strings.TrimSpace(entry[:i])
+		host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+		hosts = append(hosts, host)
+	}
+	if primary < 1 || primary > 65535 {
+		return 0, nil, fmt.Errorf("invalid Snell listen port")
+	}
+	return primary, hosts, nil
+}
+
+func ListenAddresses(raw string) []string {
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func IsWildcardListen(raw string) bool {
+	entries := ListenAddresses(raw)
+	if len(entries) == 0 {
+		return true
+	}
+	for _, entry := range entries {
+		i := strings.LastIndexByte(entry, ':')
+		if i < 0 {
+			return false
+		}
+		host := strings.TrimSpace(entry[:i])
+		host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+		if host != "" && host != "0.0.0.0" && host != "::" {
+			return false
+		}
+	}
+	return true
+}
+
+func IsLoopbackOrPrivateListen(raw string) bool {
+	entries := ListenAddresses(raw)
+	if len(entries) == 0 {
+		return false
+	}
+	for _, entry := range entries {
+		i := strings.LastIndexByte(entry, ':')
+		if i < 0 {
+			return false
+		}
+		host := strings.TrimSpace(entry[:i])
+		host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			return false
+		}
+		if !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !cgnatPrefix.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+func ValidListenHost(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.EqualFold(trimmed, "wildcard") {
+		return true
+	}
+	for part := range strings.SplitSeq(trimmed, ",") {
+		host := strings.TrimSpace(part)
+		host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+		if _, err := netip.ParseAddr(host); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func ValidDNSServers(raw string) bool {
+	_, err := normalizeDNSServers(raw)
+	return err == nil
+}
+
+func normalizeDNSServers(raw string) (string, error) {
+	var addrs []string
+	for part := range strings.SplitSeq(raw, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return "", fmt.Errorf("invalid Snell DNS server %q", item)
+		}
+		addrs = append(addrs, addr.String())
+	}
+	if len(addrs) == 0 {
+		return "", fmt.Errorf("Snell DNS servers cannot be empty")
+	}
+	return strings.Join(addrs, ", "), nil
+}
+
+func ValidEgressInterface(name string) bool {
+	return ifacePattern.MatchString(strings.TrimSpace(name))
+}
+
+func ipv6ListenerEnabled() bool {
+	all, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/disable_ipv6")
+	if err != nil || strings.TrimSpace(string(all)) != "0" {
+		return false
+	}
+	if def, err := os.ReadFile("/proc/sys/net/ipv6/conf/default/disable_ipv6"); err == nil && strings.TrimSpace(string(def)) == "1" {
+		return false
+	}
+	return true
+}
+
+func formatListenForHost(host string, port int) (string, error) {
+	trimmed := strings.TrimSpace(host)
+	if trimmed == "" || strings.EqualFold(trimmed, "wildcard") {
+		value := fmt.Sprintf("0.0.0.0:%d", port)
+		if ipv6ListenerEnabled() {
+			value += fmt.Sprintf(",[::]:%d", port)
+		}
+		return value, nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(trimmed, ",") {
+		item := strings.TrimSpace(part)
+		item = strings.TrimPrefix(strings.TrimSuffix(item, "]"), "[")
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return "", fmt.Errorf("invalid Snell listen address %q", part)
+		}
+		if addr.Is6() {
+			out = append(out, fmt.Sprintf("[%s]:%d", addr.String(), port))
+		} else {
+			out = append(out, fmt.Sprintf("%s:%d", addr.String(), port))
+		}
+	}
+	if len(out) == 0 {
+		return "", fmt.Errorf("invalid Snell listen address")
+	}
+	return strings.Join(out, ","), nil
 }
 
 func encodeConfig(path string, next Config) ([]byte, error) {
@@ -46,18 +250,54 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	if next.Port > 0 {
-		if next.Port > 65535 {
-			return nil, fmt.Errorf("invalid Snell port")
+	for _, legacy := range legacyConfigKeys {
+		delete(fields, legacy)
+	}
+	if next.Mode != "" {
+		if !slices.Contains([]string{"default", "unshaped", "unsafe-raw"}, next.Mode) {
+			return nil, fmt.Errorf("invalid Snell mode")
 		}
-		value := fmt.Sprintf("0.0.0.0:%d", next.Port)
-		if ipv6, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/disable_ipv6"); err == nil && strings.TrimSpace(string(ipv6)) == "0" {
-			value += fmt.Sprintf(",[::]:%d", next.Port)
+		fields["mode"] = next.Mode
+	}
+	fields["mode"] = defaultValue(fields["mode"], "default")
+
+	existingPort, existingHosts, existingErr := parseListen(fields["listen"])
+	port := next.Port
+	if port > 65535 {
+		return nil, fmt.Errorf("invalid Snell port")
+	}
+	if port == 0 && existingErr == nil {
+		port = existingPort
+	}
+	if next.ListenHost != "" {
+		if port == 0 {
+			return nil, fmt.Errorf("Snell listen port is required")
+		}
+		value, err := formatListenForHost(next.ListenHost, port)
+		if err != nil {
+			return nil, err
 		}
 		fields["listen"] = value
+	} else if next.Port > 0 {
+		hostSpec := ""
+		if existingErr == nil && !IsWildcardListen(fields["listen"]) {
+			hostSpec = strings.Join(existingHosts, ",")
+		} else if fields["mode"] == "unsafe-raw" && !next.AllowPublicUnsafeRaw {
+			hostSpec = "127.0.0.1"
+		}
+		value, err := formatListenForHost(hostSpec, next.Port)
+		if err != nil {
+			return nil, err
+		}
+		fields["listen"] = value
+	} else if fields["mode"] == "unsafe-raw" && next.Mode == "unsafe-raw" && !next.AllowPublicUnsafeRaw && existingErr == nil && IsWildcardListen(fields["listen"]) {
+		fields["listen"] = fmt.Sprintf("127.0.0.1:%d", existingPort)
 	}
 	if fields["listen"] == "" {
 		return nil, fmt.Errorf("Snell listen port is required")
+	}
+	if fields["mode"] == "unsafe-raw" && !next.AllowPublicUnsafeRaw && !IsLoopbackOrPrivateListen(fields["listen"]) {
+		return nil, fmt.Errorf("Snell unsafe-raw mode transmits plaintext and requires a loopback or private listen address")
 	}
 	psk := next.PSK
 	if next.GeneratePSK || (psk == "" && fields["psk"] == "") {
@@ -72,20 +312,35 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 		}
 		fields["psk"] = psk
 	}
-	if next.Mode != "" {
-		if !slices.Contains([]string{"default", "unshaped", "unsafe-raw"}, next.Mode) {
-			return nil, fmt.Errorf("invalid Snell mode")
-		}
-		fields["mode"] = next.Mode
-	}
 	if next.DNS != "" {
 		if !slices.Contains([]string{"default", "prefer-ipv4", "prefer-ipv6", "ipv4-only", "ipv6-only"}, next.DNS) {
 			return nil, fmt.Errorf("invalid Snell DNS preference")
 		}
 		fields["dns-ip-preference"] = next.DNS
 	}
-	fields["mode"] = defaultValue(fields["mode"], "default")
 	fields["dns-ip-preference"] = defaultValue(fields["dns-ip-preference"], "default")
+	if next.DNSServers != "" {
+		if next.DNSServers == "-" || strings.EqualFold(next.DNSServers, "none") {
+			delete(fields, "dns")
+		} else {
+			normalized, err := normalizeDNSServers(next.DNSServers)
+			if err != nil {
+				return nil, err
+			}
+			fields["dns"] = normalized
+		}
+	}
+	if next.EgressInterface != "" {
+		if next.EgressInterface == "-" || strings.EqualFold(next.EgressInterface, "none") {
+			delete(fields, "egress-interface")
+		} else {
+			iface := strings.TrimSpace(next.EgressInterface)
+			if !ValidEgressInterface(iface) {
+				return nil, fmt.Errorf("invalid Snell egress-interface %q", next.EgressInterface)
+			}
+			fields["egress-interface"] = iface
+		}
+	}
 
 	keys := make([]string, 0, len(fields))
 	for key, value := range fields {

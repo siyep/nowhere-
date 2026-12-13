@@ -2,6 +2,7 @@ package ports
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,9 +12,10 @@ import (
 
 // Reservation represents one managed TCP or UDP port ownership entry.
 type Reservation struct {
-	Service string `json:"service"`
-	Port    int    `json:"port"`
-	Proto   string `json:"proto"` // tcp | udp
+	Service   string `json:"service"`
+	Port      int    `json:"port"`
+	Proto     string `json:"proto"` // tcp | udp
+	LocalOnly bool   `json:"local_only,omitempty"`
 }
 
 func (r Reservation) Spec() string {
@@ -51,17 +53,29 @@ func CollectListeners(p Paths) Registry {
 }
 
 func collect(p Paths, listenerOnly bool) Registry {
-	seen := make(map[Reservation]bool)
+	type reservationKey struct {
+		service string
+		port    int
+		proto   string
+	}
+	seen := make(map[reservationKey]int)
 	var list []Reservation
-	add := func(svc string, port int, proto string) {
+	addEntry := func(svc string, port int, proto string, localOnly bool) {
 		if port < 1 || port > 65535 {
 			return
 		}
-		entry := Reservation{Service: svc, Port: port, Proto: proto}
-		if !seen[entry] {
-			seen[entry] = true
-			list = append(list, entry)
+		key := reservationKey{svc, port, proto}
+		if idx, exists := seen[key]; exists {
+			if !localOnly {
+				list[idx].LocalOnly = false
+			}
+			return
 		}
+		seen[key] = len(list)
+		list = append(list, Reservation{Service: svc, Port: port, Proto: proto, LocalOnly: localOnly})
+	}
+	add := func(svc string, port int, proto string) {
+		addEntry(svc, port, proto, false)
 	}
 	sshPorts := p.SSHPorts
 	if len(sshPorts) == 0 {
@@ -71,10 +85,8 @@ func collect(p Paths, listenerOnly bool) Registry {
 		add("ssh", sp, "tcp")
 	}
 	collectNowhere(p, add, listenerOnly)
-	main, extra := SnellPorts(p)
-	add("snell", main, "tcp")
-	for _, port := range extra {
-		add("snell", port, "tcp")
+	for _, listener := range snellListenerDetails(p) {
+		addEntry("snell", listener.port, "tcp", listener.localOnly)
 	}
 	if listenerOnly {
 		p.ACMERenewal = ""
@@ -111,26 +123,89 @@ func SnellPorts(p Paths) (int, []int) {
 	return main, extra
 }
 
+type snellListener struct {
+	port      int
+	localOnly bool
+}
+
+var snellCGNAT = netip.MustParsePrefix("100.64.0.0/10")
+
+func snellListenerDetails(p Paths) []snellListener {
+	var out []snellListener
+	if raw := readSnellListen(p.SnellConf); raw != "" {
+		if port := parseListenPort(raw); port != 0 {
+			out = append(out, snellListener{port: port, localOnly: isLocalOnlyListen(raw)})
+		}
+	}
+	for _, entry := range configFiles(p.SnellPortDir, ".conf") {
+		raw := readSnellListen(entry)
+		port := portNumber(strings.TrimSuffix(filepath.Base(entry), ".conf"))
+		if port == 0 {
+			port = parseListenPort(raw)
+		}
+		if port != 0 {
+			out = append(out, snellListener{port: port, localOnly: isLocalOnlyListen(raw)})
+		}
+	}
+	return out
+}
+
 func parseSnellListenPort(path string) int {
+	return parseListenPort(readSnellListen(path))
+}
+
+func readSnellListen(path string) string {
+	if path == "" {
+		return ""
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return 0
+		return ""
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		key, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(key) != "listen" {
-			continue
-		}
-		idx := strings.LastIndexByte(value, ':')
-		if idx < 0 {
-			continue
-		}
-		if p, err := strconv.Atoi(strings.TrimSpace(value[idx+1:])); err == nil && p >= 1 && p <= 65535 {
-			return p
+		if ok && strings.TrimSpace(key) == "listen" {
+			return strings.TrimSpace(value)
 		}
 	}
+	return ""
+}
+
+func parseListenPort(value string) int {
+	first, _, _ := strings.Cut(value, ",")
+	idx := strings.LastIndexByte(first, ':')
+	if idx < 0 {
+		return 0
+	}
+	if p, err := strconv.Atoi(strings.TrimSpace(first[idx+1:])); err == nil && p >= 1 && p <= 65535 {
+		return p
+	}
 	return 0
+}
+
+func isLocalOnlyListen(raw string) bool {
+	found := false
+	for part := range strings.SplitSeq(raw, ",") {
+		entry := strings.TrimSpace(part)
+		if entry == "" {
+			continue
+		}
+		found = true
+		idx := strings.LastIndexByte(entry, ':')
+		if idx < 0 {
+			return false
+		}
+		host := strings.Trim(strings.TrimSpace(entry[:idx]), "[]")
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			return false
+		}
+		if !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() && !snellCGNAT.Contains(addr) {
+			return false
+		}
+	}
+	return found
 }
 
 // CheckConflict checks if port/proto is owned by any service other than excludeService.
@@ -171,7 +246,7 @@ func (r Registry) BuildSyncCommands(backend string) ([][]string, error) {
 		return nil, fmt.Errorf("no SSH ports registered; aborting firewall sync to prevent lockout")
 	}
 	for _, e := range r.Entries {
-		if e.Service != "ssh" && !seenSpec[e.Spec()] {
+		if e.Service != "ssh" && !e.LocalOnly && !seenSpec[e.Spec()] {
 			otherSpecs = append(otherSpecs, e.Spec())
 			seenSpec[e.Spec()] = true
 		}

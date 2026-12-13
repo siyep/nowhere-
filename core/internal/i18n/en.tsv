@@ -3174,3 +3174,73 @@ REALITY 无需本地证书。请填写源站或转发机的公网地址，分享
 如下载经过另一台 VPS，在该机配置 HAProxy TCP 透传。将 MAIN_IP 换成主机地址，放行转发端口，不要创建第二个 XHTTP 节点。	If download uses another VPS, configure HAProxy TCP passthrough there. Replace MAIN_IP with the main server address and allow the relay port. Do not create another XHTTP node.
 将下载 CDN 的回源地址指向转发机，端口使用下方 bind 值，回源 SNI 使用主机证书域名。	Point the download CDN origin to the relay at the bind port below. Use the main certificate hostname as origin SNI.
 仅双入口 XHTTP 节点可生成转发示例	Relay examples require a two-entry XHTTP node
+DNS 服务器 IP 格式不合法	Invalid DNS server IP format
+Snell 日志级别	Snell log level
+Snell 日志级别已切换为:	Snell log level switched to:
+Snell 日志级别（排障时可临时切 verbose，排查完建议切回 info）	Snell log level (switch to verbose while troubleshooting, back to info afterwards)
+Snell 端口配置未能应用	Failed to apply the Snell port configuration
+Surge 客户端 reuse	Surge client reuse
+Surge 客户端 tfo（公网易丢包，默认关闭）	Surge client tfo (loss-prone on the public internet, off by default)
+false - 不输出 tfo（默认）	false - do not emit tfo (default)
+false - 关闭连接复用	false - disable connection reuse
+info - 常规日志（默认）	info - normal logging (default)
+true - 启用连接复用（默认）	true - enable connection reuse (default)
+true - 输出 tfo=true	true - emit tfo=true
+unsafe-raw 默认仅绑定回环地址 127.0.0.1（如需公网监听请通过 --listen-host 与 --allow-public-unsafe-raw 显式指定）	unsafe-raw binds to loopback 127.0.0.1 by default (for public listening, specify --listen-host and --allow-public-unsafe-raw explicitly)
+verbose - 详细排障日志	verbose - detailed troubleshooting logs
+verbose - 详细排障日志（含 broken pipe 与 DNS 细节）	verbose - detailed troubleshooting logs (incl. broken pipe and DNS details)
+上游 DNS IP（逗号分隔，填 - 清空恢复系统默认）	Upstream DNS IPs (comma-separated; enter - to clear and use the system default)
+主端口 %d · mode=%s	Main port %d · mode=%s
+主端口 %d（snell）	Main port %d (snell)
+修改 DNS 地址族偏好（dns-ip-preference）	Change DNS address-family preference (dns-ip-preference)
+修改出口网卡（egress-interface）	Change egress interface (egress-interface)
+修改监听地址（默认全网或指定回环/私网 IP）	Change listen address (all interfaces by default, or a loopback/private IP)
+修改端口配置（主/附加端口 / PSK / 监听 / mode / DNS / 日志）	Edit port configuration (main/extra ports / PSK / listen / mode / DNS / logs)
+修改端口配置（端口 / PSK / 监听地址 / mode / DNS / 出口网卡 / 客户端导出）	Edit port configuration (port / PSK / listen address / mode / DNS / egress interface / client export)
+修改自定义上游 DNS（dns）	Change custom upstream DNS (dns)
+修改节点名称 / 公网地址 / reuse / tfo（只影响 Surge 导出）	Change node name / public address / reuse / tfo (Surge export only)
+全部端口日志（snell + snell-port@*）	All port logs (snell + snell-port@*)
+出口网卡名称（填 - 清空恢复默认路由）	Egress interface name (enter - to clear and use the default route)
+切换日志级别（info / verbose）	Switch log level (info / verbose)
+将监听地址收紧为 127.0.0.1（强烈推荐）？	Restrict the listen address to 127.0.0.1 (strongly recommended)?
+开启自动更新？（beta 通道默认不建议无人值守自动升级，可在「自动更新」中设为仅通知或仅正式版）	Enable automatic updates? (unattended upgrades on the beta channel are not recommended; set notify-only or stable-only under Auto-update)
+当前未发现可用 v6 正式版，测试版最新为	No v6 stable release found yet; the latest test build is
+指定出口网卡 egress-interface（可选，回车跳过）	Egress interface egress-interface (optional, Enter to skip)
+提示：beta 通道在测试期可能包含破坏性协议变更，服务端自动升级后客户端需同步更新，否则会断连。	Note: beta builds may contain breaking protocol changes; after the server auto-upgrades, clients must update too or they will disconnect.
+提示：mode 须与服务端一致；Snell v6 已移除 QUIC 代理模式，客户端建议屏蔽 QUIC 回退 HTTP/2。	Note: mode must match the server; Snell v6 removed QUIC proxy mode, so block QUIC on clients to fall back to HTTP/2.
+更新策略 :	Update policy :
+正式版通道暂未发现可用 v6 版本，官方测试版为 %s。	No v6 stable release found on the stable channel yet; the official test build is %s.
+监听地址格式不合法	Invalid listen address format
+监听地址（如 127.0.0.1，填 wildcard 恢复全网监听）	Listen address (e.g. 127.0.0.1; enter wildcard to listen on all interfaces)
+策略 all - 通道内自动升级（测试版需客户端同步升级）	Policy all - auto-upgrade within the channel (test builds require matching client upgrades)
+策略 notify-only - 仅检查并记录提醒，不自动重启升级	Policy notify-only - check and record alerts only, never restart to upgrade
+策略 stable-only - 仅自动升级正式版（跳过测试版自动重启）	Policy stable-only - auto-upgrade stable releases only (skip test-build restarts)
+网卡名称不合法	Invalid interface name
+自定义上游 DNS（可选，逗号分隔 IP，回车跳过）	Custom upstream DNS (optional, comma-separated IPs, Enter to skip)
+选择日志范围	Choose log scope
+选择要修改的监听端口	Choose the listen port to edit
+重新生成随机 PSK（同步轮换 v6 流量指纹）	Regenerate a random PSK (also rotates the v6 traffic fingerprint)
+附加端口 %d · mode=%s	Extra port %d · mode=%s
+附加端口 %d（snell-port@%d）	Extra port %d (snell-port@%d)
+%s 使用 unsafe-raw 明文模式但监听公网/通配符地址 (%s)	%s uses unsafe-raw plaintext mode but listens on a public/wildcard address (%s)
+%s 双栈监听不完整（IPv4=%v, IPv6=%v）	%s dual-stack listen is incomplete (IPv4=%v, IPv6=%v)
+%s 存在旧版遗留配置项 (%s)，建议重新保存配置清理	%s has legacy config keys (%s); re-save the config to clean them up
+%s 配置文件权限过宽 (%04o)，存在 PSK 泄露风险	%s config file permissions are too open (%04o); PSK may leak
+%s 配置的出口网卡 %s 不存在	%s configured egress interface %s does not exist
+/etc/snell/adam-snell.env 权限过宽 (%04o)，应为 0600	/etc/snell/adam-snell.env permissions are too open (%04o); should be 0600
+/tcp，或执行一键修复同步规则）	/tcp, or run one-click repair to sync the rules)
+version.txt 记录 (%s) 与二进制输出 (%s) 不一致	version.txt record (%s) does not match the binary output (%s)
+仅监听回环/私网地址，跳过公网防火墙放行检查	Listening on loopback/private addresses only; skipping the public firewall check
+提示：beta 通道开启了无人值守全自动更新，测试版协议变动可能导致客户端断连，可考虑设为 notify-only 或 stable-only	Note: unattended auto-update is on for the beta channel; test-build protocol changes may disconnect clients. Consider notify-only or stable-only
+提示：当前日志级别为 verbose，排障结束后建议切回 info（adam snell log-level info）	Note: log level is verbose; switch back to info after troubleshooting (adam snell log-level info)
+本机防火墙未启用（如有云厂商安全组，请确认已放行	Local firewall is not enabled (if a cloud security group applies, confirm it allows
+检测到 firewalld 运行中（请确认已放行	firewalld is running (confirm it allows
+beta - 跟随官方最新测试版（b / rc）及正式版（默认）	beta - Follow official beta (b / rc) and stable releases (default)
+stable - 仅安装和跟随正式版（稳定生产推荐）	stable - install and follow stable releases only (recommended for production)
+名称不能包含 = , # ; [ ] 引号或控制字符，已使用默认值	Name cannot contain = , # ; [ ] quotes or control characters; using the default
+将 unsafe-raw 限制为仅监听本机回环 127.0.0.1（强烈推荐）？	Restrict unsafe-raw to loopback 127.0.0.1 only (strongly recommended)?
+指定出口网卡 egress-interface（可选，回车跳过使用默认路由）	Egress interface egress-interface (optional, Enter to use the default route)
+自定义上游 DNS 服务器（可选，逗号分隔 IP，回车跳过使用系统默认）	Custom upstream DNS servers (optional, comma-separated IPs, Enter to use the system default)
+官方已发布更高大版本 Snell（不自动跨大版本升级）：	A newer major Snell release is available (no automatic major upgrade):
+检测到 Snell 新版本（当前为仅通知策略，未自动更新）：	New Snell version detected (notify-only policy, not auto-updated):
+注意：Snell 测试版可能存在协议变更，请同步更新 Surge 客户端，目标版本：	Note: Snell test builds may change the protocol; update the Surge client too. Target version:

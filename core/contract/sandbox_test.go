@@ -366,7 +366,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
-	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\nsnell.example.test\n测试节点\nn\n"
+	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\n\n\nsnell.example.test\n测试节点\nn\n"
 	checkFailure := func(r result, english, chinese string) {
 		t.Helper()
 		want := english
@@ -399,9 +399,9 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	for _, prompt := range [][2]string{
 		{"Version channel:", "版本通道："}, {"Follow official beta", "跟随官方最新测试版"},
 		{"PSK", "PSK"}, {"AES encryption", "AES 加密"}, {"dns-ip-preference", "dns-ip-preference"},
-		{"the default was used", "已使用默认值"}, {"Enable automatic updates?", "开启自动更新？"},
+		{"Custom upstream DNS", "自定义上游 DNS"}, {"Enable automatic updates?", "开启自动更新？"},
 		{"Surge node configuration", "Surge 节点配置"}, {"UDP over TCP", "UDP over TCP"},
-		{"Snell-v6 = snell, snell.example.test, 19669", "Snell-v6 = snell, snell.example.test, 19669"},
+		{"测试节点 = snell, snell.example.test, 19669", "测试节点 = snell, snell.example.test, 19669"},
 	} {
 		expect(snellInstaller, prompt[0], prompt[1])
 	}
@@ -414,7 +414,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(snellStatus, "Recent maintenance records", "最近的维护记录")
 	expect(snellStatus, "19669", "19669")
 	expect(f.terminal("", adam, "snell", "restart"), "Snell restarted", "Snell 已重启")
-	addPort := f.terminal("19731\n\n3\nn\n\n", adam, "snell", "add-port")
+	addPort := f.terminal("19731\n\n3\nn\n\n\n\n", adam, "snell", "add-port")
 	expect(addPort, "A new port uses its own PSK and mode", "新端口使用独立的 PSK 与 mode")
 	expect(addPort, "unsafe-raw sends traffic in plaintext", "unsafe-raw 为明文传输")
 	extra := "/etc/snell/ports/19731.conf"
