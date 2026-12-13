@@ -179,6 +179,10 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 
 **Nowhere shortcuts**: `zt` (status) · `pz` (config) · `cxpz` (reconfigure) · `cq` (restart)
 
+### Optional REALITY server authentication
+
+ML-DSA-65 post-quantum authentication is **off by default** for new Vision and XHTTP nodes using REALITY, including split routes. Add `--mldsa on` to `adam xray add` or enable it in the wizard. Existing nodes keep their settings. Use `adam xray edit TAG --mldsa on` or `--mldsa off` (edit menu → 6) and reimport the updated link. Disabling removes the server seed and verification key. Enabling adds a large verification key to the link and can cause handshake failures with some targets. This setting is independent of X25519MLKEM768.
+
 ### XHTTP split routing
 
 In `adam xray add`, choose **3 → XHTTP CDN**. The default sends both directions through the CDN. Choose **2** at the route prompt to upload directly to the origin and download over HTTPS through the CDN. This reveals the origin address to anyone with the link. Use a client that supports Xray `downloadSettings` or Mihomo `xhttp-opts.download-settings`. Older clients can ignore the download route.

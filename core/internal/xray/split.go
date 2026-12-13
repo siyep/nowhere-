@@ -81,7 +81,7 @@ func splitFragment(ctx context.Context, n *node, o NodeOptions, inner object) ([
 		if leg == "reality" {
 			if reality == nil {
 				var err error
-				reality, err = newReality(ctx, v, o.SNI, false)
+				reality, err = newReality(ctx, v, o.SNI, o.MLDSA == "on")
 				if err != nil {
 					return nil, err
 				}

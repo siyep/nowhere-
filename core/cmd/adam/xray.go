@@ -408,9 +408,20 @@ func (x xrayCLI) install(ctx context.Context, action string, args []string) erro
 	return nil
 }
 
+func (x xrayCLI) mldsaFlag(fs *flag.FlagSet, mode *string) {
+	fs.Func("mldsa", x.loc.T("ML-DSA-65 可选后量子服务器认证（新节点默认关闭）")+" [on|off]", func(value string) error {
+		if value != "on" && value != "off" {
+			return fmt.Errorf("--mldsa must be on or off")
+		}
+		*mode = value
+		return nil
+	})
+}
+
 func (x xrayCLI) add(ctx context.Context, args []string) error {
 	var n xray.NodeOptions
 	fs := x.flags("add")
+	x.mldsaFlag(fs, &n.MLDSA)
 	fs.StringVar(&n.Tag, "tag", "", "node identifier")
 	fs.StringVar(&n.Type, "type", "", "vision, xhttp-reality, xhttp-tls, xhttp-cdn, venc or ss2022")
 	fs.StringVar(&n.Name, "name", "", "name displayed in client links")
@@ -452,7 +463,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		if n.Type == "" {
 			return nil
 		}
-		if (n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality")) && x.ui.IsTerminal() && !x.opts.NonInteractive &&
+		if n.HasReality() && x.ui.IsTerminal() && !x.opts.NonInteractive &&
 			xray.ClockSync(ctx, x.control) == "no" {
 			guide{x.out, x.ui, x.loc}.print("检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair")
 		}
@@ -561,6 +572,7 @@ func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) 
 func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	var edit xray.NodeEdit
 	fs := x.flags("edit")
+	x.mldsaFlag(fs, &edit.MLDSA)
 	tag := fs.String("tag", "", "node tag")
 	fs.StringVar(&edit.Name, "name", "", "new node name")
 	fs.StringVar(&edit.SNI, "sni", "", "new REALITY server name")

@@ -144,13 +144,13 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 			choice{"2022-blake3-chacha20-poly1305", "2022-blake3-chacha20-poly1305"})
 	default:
 		fingerprintDefault := "按主流占比随机（chrome 45% / safari 20% / firefox 15% / edge 10% / ios 10%，默认）"
-		if n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality") {
+		if n.HasReality() {
 			fingerprintDefault = "按主流占比随机（chrome 60% / firefox 25% / safari 15%，默认）"
 		}
 		n.Fingerprint, err = g.choose("客户端 uTLS 指纹（写入分享链接 fp=，模拟主流浏览器 ClientHello）：", "auto",
 			choice{"auto", fingerprintDefault}, choice{"chrome", "chrome"}, choice{"firefox", "firefox"},
 			choice{"safari", "safari"}, choice{"edge", "edge"}, choice{"ios", "ios"}, choice{"randomized", "randomized"})
-		if err == nil && (n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality")) {
+		if err == nil && n.HasReality() {
 			n.Fingerprint, err = g.reviewRealityFingerprint(n.Fingerprint)
 		}
 		if n.Fingerprint == "auto" {
@@ -176,6 +176,15 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 			}
 		} else {
 			n.Encryption = "none"
+		}
+	}
+	if n.HasReality() {
+		enabled, err := g.confirm("开启 ML-DSA-65 可选后量子服务器认证？（默认关闭）", false)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			n.MLDSA = "on"
 		}
 	}
 	n.Name, err = g.field("节点名称（可选，用于分享链接）", "", nil, "")
