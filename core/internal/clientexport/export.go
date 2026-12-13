@@ -35,12 +35,28 @@ type inventory struct {
 }
 
 func Render(ctx context.Context, format, root, version string) (string, error) {
+	return RenderWithWarnings(ctx, format, root, version, nil)
+}
+
+func RenderWithWarnings(ctx context.Context, format, root, version string, skipped func(string)) (string, error) {
 	switch format {
 	case "mihomo", "clash", "singbox", "sing-box", "surge":
 	default:
 		return "", fmt.Errorf("%w %q", ErrFormat, format)
 	}
 	st := load(ctx, root)
+	supported := st.xray[:0]
+	for _, node := range st.xray {
+		v := node.values
+		if v["N_ROUTE"] != "" && ((format != "mihomo" && format != "clash") || (v["N_ENC"] != "" && v["N_ENC"] != "none") || v["N_PQV"] != "") {
+			if skipped != nil {
+				skipped(node.name)
+			}
+			continue
+		}
+		supported = append(supported, node)
+	}
+	st.xray = supported
 	switch format {
 	case "mihomo", "clash":
 		return st.mihomo(version)

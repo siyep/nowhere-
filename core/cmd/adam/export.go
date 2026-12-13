@@ -55,7 +55,9 @@ func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, l
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	version := strings.TrimSuffix(CoreVersion, "-core")
-	data, err := clientexport.Render(ctx, format, root, version)
+	data, err := clientexport.RenderWithWarnings(ctx, format, root, version, func(name string) {
+		fmt.Fprintf(stderr, "%s %q (%s)\n", loc.T("已跳过不兼容的 XHTTP 分离节点，请使用 Xray 分享链接。当前导出格式不支持该组合或附加加密。"), name, format)
+	})
 	if err == nil {
 		_, err = io.WriteString(stdout, data)
 	}

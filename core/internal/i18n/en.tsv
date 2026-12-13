@@ -3149,3 +3149,4 @@ XHTTP 上下行分离：	XHTTP upload and download routes
 请输入与 CDN 域名不同的源站 IP 或域名	Enter an origin IP or hostname different from the CDN domain
 直连上传	Direct upload
 CDN 下载	CDN download
+已跳过不兼容的 XHTTP 分离节点，请使用 Xray 分享链接。当前导出格式不支持该组合或附加加密。	Skipped an incompatible split XHTTP node. This format lacks support for its route or extra encryption. Use the Xray share link.
