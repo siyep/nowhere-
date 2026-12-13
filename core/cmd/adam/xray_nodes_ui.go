@@ -98,6 +98,9 @@ func (x xrayCLI) nodeFields(values map[string]string) {
 		fmt.Fprintln(x.out, x.loc.T("XHTTP 路径:"), path, "  xPaddingBytes:", values["N_XPAD"],
 			"  VLESS Encryption:", x.loc.T(map[bool]string{true: "已启用", false: "未启用"}[enabled]))
 	}
+	if host := values["N_UPLOAD_HOST"]; host != "" {
+		fmt.Fprintln(x.out, x.loc.T("直连上传"), net.JoinHostPort(host, values["N_PORT"]), x.loc.T("CDN 下载"), net.JoinHostPort(values["N_DOMAIN"], values["N_CPORT"]))
+	}
 	switch values["N_TYPE"] {
 	case "xhttp-cdn":
 		fmt.Fprintln(x.out, x.loc.T("CDN 域名:"), values["N_DOMAIN"], "("+values["N_CPORT"]+")", x.loc.T("回源:"), firstValue(map[string]string{"plain": x.loc.T("明文 HTTP"), "tls": "TLS"}[values["N_ORIGIN"]], values["N_ORIGIN"]))

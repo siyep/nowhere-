@@ -12,6 +12,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere/acme"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"github.com/siyep/nowhere-/core/internal/xhttp"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -128,17 +129,33 @@ func (x xrayCLI) nodeWizard(ctx context.Context, n *xray.NodeOptions) error {
 	manual := false
 	switch n.Type {
 	case "xhttp-cdn":
-		origin, err := g.choose("CDN 回源方式：", "tls",
-			choice{"tls", "TLS 回源 + 自签证书（Cloudflare SSL/TLS 模式选 Full）"},
-			choice{"manual", "TLS 回源 + 已有证书（Cloudflare Full (strict) 可用，续期后自动同步）"},
-			choice{"plain", "明文 HTTP 回源（Cloudflare 选 Flexible，支持 80/8080/8880/2052/2082/2086/2095）"})
+		route, err := g.choose("XHTTP 上下行分离：", "off",
+			choice{"off", "关闭（默认）：上传和下载都经过 CDN"},
+			choice{"on", "开启：上传直连源站，下载经过 CDN（分享链接会暴露源站地址）"})
 		if err != nil {
 			return err
 		}
-		n.Origin = origin
-		manual = origin == "manual"
-		if manual {
-			n.Origin = "tls"
+		if route == "on" {
+			g.print("请输入源站 IP 或未代理的域名。客户端须能直连本机监听端口，CDN 也须回源到同一端口和路径。")
+			g.print("直连上传使用 CDN 域名作为 SNI，须提供客户端信任且覆盖该域名的证书和私钥。请勿使用仅 CDN 信任的回源证书。")
+			n.UploadHost, err = g.field("上传直连地址（不含端口）", "", func(host string) bool { return xhttp.ValidUpload(host, n.Domain) }, "请输入与 CDN 域名不同的源站 IP 或域名")
+			if err != nil {
+				return err
+			}
+			n.Origin, manual = "tls", true
+		} else {
+			origin, err := g.choose("CDN 回源方式：", "tls",
+				choice{"tls", "TLS 回源 + 自签证书（Cloudflare SSL/TLS 模式选 Full）"},
+				choice{"manual", "TLS 回源 + 已有证书（Cloudflare Full (strict) 可用，续期后自动同步）"},
+				choice{"plain", "明文 HTTP 回源（Cloudflare 选 Flexible，支持 80/8080/8880/2052/2082/2086/2095）"})
+			if err != nil {
+				return err
+			}
+			n.Origin = origin
+			manual = origin == "manual"
+			if manual {
+				n.Origin = "tls"
+			}
 		}
 		if n.Origin == "plain" {
 			defaultPort = "8080"
@@ -421,7 +438,7 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 		g.print("未能确定公网地址，分享链接暂不可用，请用 Xray 菜单 13 设置公网地址")
 		return
 	}
-	if n.Type == "xhttp-tls" && len(links) > 0 {
+	if n.Type == "xhttp-tls" && values["N_UPLOAD_HOST"] == "" && len(links) > 0 {
 		domain := firstValue(n.Domain, values["N_DOMAIN"])
 		if alternates, err := xray.Links(tag, domain); err == nil && len(alternates) == 1 {
 			if alternates[0] == links[0] {
@@ -443,7 +460,8 @@ func (x xrayCLI) printNode(ctx context.Context, tag string, n xray.NodeOptions) 
 		if i > 0 {
 			continue
 		}
-		if len(link) > 1200 {
+		// Split links include a second transport. QR version 40-L fits 2953 bytes.
+		if len(link) > 2953 || (len(link) > 1200 && values["N_UPLOAD_HOST"] == "") {
 			g.print("分享链接较长，已跳过二维码展示，请直接复制上方文本链接导入")
 			continue
 		}

@@ -3140,3 +3140,12 @@ v3.6.0 破坏性变更：新增 UDP Socket Extension（多目标寻址 UDP Flow�
 v3.6.0 默认值变更：Morph 默认参数改为 grade=core + cipher=aes；所有服务端 URL 与分享链接/二维码均显式写出 grade 与 cipher，避免新旧客户端默认漂移	v3.6.0 default change: Morph defaults to grade=core + cipher=aes; all service URLs, share links, and QR codes explicitly include grade and cipher to prevent drift across client versions.
 v3.6.1 修复：Direct UDP 每条 Flow 缓存最多 64 条域名端口映射（LRU），修复 v3.6.0 逐包重复 DNS 查询回归，与 v3.6.0 互通	v3.6.1 fix: Direct UDP caches up to 64 domain/port mappings per Flow (LRU), fixing the v3.6.0 per-packet DNS lookup regression; interoperates with v3.6.0.
 v3.6.0 起 UDP 线格式升级为多目标寻址 UDP Socket Extension（与 v3.5.x 不兼容，需同步升级对端），且默认 Morph 改为 grade=core + cipher=aes；v3.6.1 修复 Direct UDP 域名端点缓存。	Starting with v3.6.0, UDP uses the multi-target UDP Socket Extension (incompatible with v3.5.x; upgrade peers together) and Morph defaults to grade=core + cipher=aes; v3.6.1 caches Direct UDP domain endpoints.
+XHTTP 上下行分离：	XHTTP upload and download routes
+关闭（默认）：上传和下载都经过 CDN	Off (default) — upload and download through the CDN
+开启：上传直连源站，下载经过 CDN（分享链接会暴露源站地址）	On — upload directly to the origin and download through the CDN. The link exposes the origin address.
+请输入源站 IP 或未代理的域名。客户端须能直连本机监听端口，CDN 也须回源到同一端口和路径。	Use an origin IP or an unproxied hostname. Clients must reach the listening port directly. Forward CDN requests to that same port and path.
+直连上传使用 CDN 域名作为 SNI，须提供客户端信任且覆盖该域名的证书和私钥。请勿使用仅 CDN 信任的回源证书。	Direct uploads use the CDN domain for SNI. Supply a client-trusted certificate for that domain and its key. A CDN-only origin certificate will fail.
+上传直连地址（不含端口）	Direct upload address (without port)
+请输入与 CDN 域名不同的源站 IP 或域名	Enter an origin IP or hostname different from the CDN domain
+直连上传	Direct upload
+CDN 下载	CDN download

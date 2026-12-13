@@ -344,6 +344,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	}
 	f.require(strings.Contains(decoy.stdout, selected), "declining the incompatible REALITY fingerprint did not select Chrome")
 
+	verifyCDNRoutes(t, f, lang, lineage)
+
 	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
 	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
 	f.check(err)
@@ -873,8 +875,10 @@ func init() {
 		}
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-xray.active"), "-f") {
 			for _, path := range glob("/etc/adam-xray/conf.d/10-in-*.json") {
-				if strings.Contains(f.read(path), "\"port\": 19718") {
-					fmt.Println("LISTEN 0 50 0.0.0.0:19718 0.0.0.0:* users:((\"xray\",pid=421,fd=4))")
+				for _, port := range []string{"19718", "19723", "19722"} {
+					if strings.Contains(f.read(path), "\"port\": "+port) {
+						fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((\"xray\",pid=421,fd=4))\n", port)
+					}
 				}
 			}
 			for _, path := range glob("/etc/adam-xray/forward/*.env") {
