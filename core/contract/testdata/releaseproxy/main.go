@@ -265,7 +265,7 @@ func serve(dir string) error {
 			return err
 		}
 		name := "adam-core-linux-" + arch
-		tag := "nowhereV9.2"
+		tag := "nowhereV9.3"
 		digest := sha256.Sum256(data)
 		if os.Getenv("TEST_BAD_ADAM_DIGEST") == "1" {
 			digest[0] ^= 1
