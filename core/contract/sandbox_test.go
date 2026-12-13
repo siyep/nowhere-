@@ -307,7 +307,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(xrayLinks, link, link)
 	expect(f.terminal("1\nn\n", adam, "xray", "delete"), "Confirm deleting the node", "确认删除节点")
 	tlsNode := f.terminal(strings.Join([]string{
-		"6", "portal.example.test", "n", "4", "/no-such-cert.pem", "/no-such-key.pem",
+		"6", "", "portal.example.test", "n", "4", "/no-such-cert.pem", "/no-such-key.pem",
 		"19718", "", "n", "TLS fixture", "y", "y", "",
 	}, "\n"), adam, "xray", "add")
 	expect(tlsNode, "Reuse the matching certificate with at least 15 days left?", "检测到匹配域名且至少剩余 15 天的证书，是否复用？")
@@ -345,6 +345,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.require(strings.Contains(decoy.stdout, selected), "declining the incompatible REALITY fingerprint did not select Chrome")
 
 	verifyCDNRoutes(t, f, lang, lineage)
+	verifyPairedRoutes(t, f, lang)
 
 	proxyAddress := strings.TrimSpace(f.read(filepath.Join(tmp, "address")))
 	proxyHost, proxyPort, err := net.SplitHostPort(proxyAddress)
@@ -875,7 +876,7 @@ func init() {
 		}
 		if fileIs(filepath.Join(os.Getenv("TEST_STATUS"), "adam-xray.active"), "-f") {
 			for _, path := range glob("/etc/adam-xray/conf.d/10-in-*.json") {
-				for _, port := range []string{"19718", "19723", "19722"} {
+				for _, port := range []string{"19718", "19723", "19722", "19810", "19811", "19812", "19813", "19814", "19815", "19816", "19817"} {
 					if strings.Contains(f.read(path), "\"port\": "+port) {
 						fmt.Printf("LISTEN 0 50 0.0.0.0:%s 0.0.0.0:* users:((\"xray\",pid=421,fd=4))\n", port)
 					}

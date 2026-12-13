@@ -98,6 +98,10 @@ func (x xrayCLI) nodeFields(values map[string]string) {
 		fmt.Fprintln(x.out, x.loc.T("XHTTP 路径:"), path, "  xPaddingBytes:", values["N_XPAD"],
 			"  VLESS Encryption:", x.loc.T(map[bool]string{true: "已启用", false: "未启用"}[enabled]))
 	}
+	if values["N_ROUTE"] != "" {
+		x.routeSummary(values)
+		return
+	}
 	if host := values["N_UPLOAD_HOST"]; host != "" {
 		fmt.Fprintln(x.out, x.loc.T("直连上传"), net.JoinHostPort(host, values["N_PORT"]), x.loc.T("CDN 下载"), net.JoinHostPort(values["N_DOMAIN"], values["N_CPORT"]))
 	}
@@ -196,7 +200,7 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		return err
 	}
 	var edit xray.NodeEdit
-	reality := kind == "vision" || kind == "xhttp-reality"
+	reality := kind == "vision" || kind == "xhttp-reality" || strings.Contains(values["N_ROUTE"], "reality")
 	switch selection {
 	case "0":
 		g.print("已取消")
@@ -225,6 +229,10 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		var port string
 		port, err = g.port("本机监听端口（1–65535）", values["N_PORT"])
 		edit.Port, _ = strconv.Atoi(port)
+		if err == nil && values["N_ROUTE"] != "" {
+			port, err = g.port("下载入口的本机监听端口", values["N_DOWN_PORT"])
+			edit.DownloadListen, _ = strconv.Atoi(port)
+		}
 	case "xhttp":
 		if kind != "venc" && !strings.HasPrefix(kind, "xhttp-") {
 			return fmt.Errorf("%s", x.loc.T("仅 XHTTP 节点支持轮换路径与填充"))

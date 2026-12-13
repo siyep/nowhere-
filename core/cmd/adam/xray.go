@@ -440,7 +440,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 		if n.Type == "" {
 			return nil
 		}
-		if (n.Type == "vision" || n.Type == "xhttp-reality") && x.ui.IsTerminal() && !x.opts.NonInteractive &&
+		if (n.Type == "vision" || n.Type == "xhttp-reality" || strings.Contains(n.Route, "reality")) && x.ui.IsTerminal() && !x.opts.NonInteractive &&
 			xray.ClockSync(ctx, x.control) == "no" {
 			guide{x.out, x.ui, x.loc}.print("检测到系统时钟未 NTP 同步！REALITY maxTimeDiff 仅容忍 ±60 秒偏差，建议运行 timedatectl set-ntp true 或 adam xray repair")
 		}
@@ -500,7 +500,7 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 			g.print("节点已添加并生效")
 			g.firewallProvisionHint(ctx, x.control.Runner.Err, !x.opts.AssumeYes)
 			x.printNode(ctx, tag, n)
-			if n.Type == "xhttp-cdn" {
+			if n.Type == "xhttp-cdn" && n.Route == "" {
 				g.print("请在 CDN 将回源端口指向节点监听端口（Cloudflare 可用 Origin Rules），并开启 gRPC / HTTP/2 回源")
 			}
 		}
