@@ -30,6 +30,7 @@ import (
 )
 
 type NodeOptions struct {
+	MLDSA                                                            string
 	Route, DownloadHost, DownloadSNI                                 string
 	DownloadPort, DownloadListen                                     int
 	UploadHost, Tuning                                               string
@@ -42,6 +43,7 @@ type NodeOptions struct {
 }
 
 type NodeEdit struct {
+	MLDSA                                 string
 	DownloadListen                        int
 	Name, SNI, Fingerprint, Path, Padding string
 	Port                                  int
@@ -120,8 +122,12 @@ func SuggestNodePort(ctx context.Context, kind string, preferred int) (int, erro
 	return 0, fmt.Errorf("could not suggest an available Xray port")
 }
 
+func (o NodeOptions) HasReality() bool {
+	return (o.Route == "" && (o.Type == "vision" || o.Type == "xhttp-reality")) || strings.Contains(o.Route, "reality")
+}
+
 func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (string, error) {
-	if ((options.Route == "" && (options.Type == "vision" || options.Type == "xhttp-reality")) || strings.Contains(options.Route, "reality")) && (options.SNI == "" || options.SNI == "auto") {
+	if options.HasReality() && (options.SNI == "" || options.SNI == "auto") {
 		options.SNI = selectRealitySite(ctx)
 	}
 	if err := normalizeNode(&options); err != nil {
@@ -196,6 +202,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 func normalizeNode(o *NodeOptions) error {
 	if err := o.normalizeRoute(); err != nil {
 		return err
+	}
+	if o.MLDSA != "" && !o.HasReality() {
+		return fmt.Errorf("--mldsa requires a REALITY node")
 	}
 	if o.Route == "" && o.Type != "xhttp-cdn" && o.Type != "xhttp-tls" && (o.UploadHost != "" || o.Tuning != "") {
 		return fmt.Errorf("split and tuning require xhttp-cdn or xhttp-tls")
@@ -434,7 +443,7 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 	}
 	switch options.Type {
 	case "vision", "xhttp-reality":
-		reality, err := newReality(ctx, values, options.SNI, true)
+		reality, err := newReality(ctx, values, options.SNI, options.MLDSA == "on")
 		if err != nil {
 			return nil, err
 		}
@@ -515,7 +524,7 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 		stream, _ := inbound["streamSettings"].(map[string]any)
 		reality := frontReality(inbounds)
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
-		if options.SNI != "" || options.RotateShortIDs || options.RotatePQ {
+		if options.SNI != "" || options.RotateShortIDs || options.RotatePQ || options.MLDSA != "" {
 			if reality == nil {
 				return fmt.Errorf("these changes require a REALITY node")
 			}
@@ -535,12 +544,16 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 			if options.RotateShortIDs {
 				rotateReality(n.settings, reality)
 			}
-			if options.RotatePQ {
-				seed, verify, err := generatedPair(ctx, "mldsa65", "", "seed", "verify", pqPattern)
-				if err != nil {
+			if options.RotatePQ && options.MLDSA == "off" {
+				return fmt.Errorf("--rotate-pq conflicts with --mldsa off")
+			}
+			if options.MLDSA == "off" {
+				delete(reality, "mldsa65Seed")
+				delete(n.settings, "N_PQV")
+			} else if options.RotatePQ || (options.MLDSA == "on" && (reality["mldsa65Seed"] == nil || n.settings["N_PQV"] == "")) {
+				if err := generateMLDSA(ctx, n.settings, reality); err != nil {
 					return err
 				}
-				reality["mldsa65Seed"], n.settings["N_PQV"] = seed, verify
 			}
 		}
 		if options.RotateXHTTP {
@@ -752,11 +765,20 @@ func newReality(ctx context.Context, values map[string]string, sni string, pq bo
 	}
 	rotateReality(values, reality)
 	if pq {
-		if seed, verify, err := generatedPair(ctx, "mldsa65", "", "seed", "verify", pqPattern); err == nil {
-			reality["mldsa65Seed"], values["N_PQV"] = seed, verify
+		if err := generateMLDSA(ctx, values, reality); err != nil {
+			return nil, err
 		}
 	}
 	return reality, nil
+}
+
+func generateMLDSA(ctx context.Context, values map[string]string, reality object) error {
+	seed, verify, err := generatedPair(ctx, "mldsa65", "", "seed", "verify", pqPattern)
+	if err != nil {
+		return err
+	}
+	reality["mldsa65Seed"], values["N_PQV"] = seed, verify
+	return nil
 }
 
 func nodeTLS(tag string) object {

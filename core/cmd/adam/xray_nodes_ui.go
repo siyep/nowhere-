@@ -194,7 +194,7 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 	selection, err := g.choose("请选择修改项", "0",
 		choice{"sni", "更换 REALITY 伪装站点 (SNI)"}, choice{"short", "一键轮换 REALITY shortIds + spiderX"},
 		choice{"fp", "更换客户端 uTLS 指纹 (fp)"}, choice{"port", "修改监听端口"},
-		choice{"xhttp", "一键轮换 XHTTP 路径 + xPaddingBytes"}, choice{"pq", "生成 / 轮换 REALITY ML-DSA-65 后量子签名"},
+		choice{"xhttp", "一键轮换 XHTTP 路径 + xPaddingBytes"}, choice{"pq", "ML-DSA-65 可选后量子服务器认证（新节点默认关闭）"},
 		choice{"0", "取消"})
 	if err != nil {
 		return err
@@ -242,7 +242,13 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 		if !reality {
 			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持 ML-DSA-65 后量子签名"))
 		}
-		edit.RotatePQ = true
+		edit.MLDSA, err = g.choose("ML-DSA-65 可选后量子服务器认证（新节点默认关闭）", "0", choice{"on", "开启"}, choice{"off", "关闭"}, choice{"rotate", "轮换 ML-DSA-65 密钥"}, choice{"0", "取消"})
+		if edit.MLDSA == "0" {
+			return nil
+		}
+		if edit.MLDSA == "rotate" {
+			edit.MLDSA, edit.RotatePQ = "", true
+		}
 	}
 	if err != nil {
 		return err

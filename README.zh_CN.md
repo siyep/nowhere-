@@ -176,6 +176,10 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 
 **Nowhere 快捷命令**：`zt`（状态）· `pz`（配置）· `cxpz`（重新配置）· `cq`（重启）
 
+### REALITY 可选服务器认证
+
+新建使用 REALITY 的 Vision、XHTTP 节点（含上下行分离）时，ML-DSA-65 后量子认证**默认关闭**。可在 `adam xray add` 后加 `--mldsa on` 或在向导中开启。已有节点保持原设置。使用 `adam xray edit TAG --mldsa on` 或 `--mldsa off`（编辑菜单第 6 项）切换后，请重新导入链接。关闭会移除服务端种子和验签公钥。开启会使链接明显变长，部分伪装站点可能握手失败。此开关不影响 X25519MLKEM768。
+
 ### XHTTP 上下行分离
 
 运行 `adam xray add`，选择 **3 → XHTTP CDN**。默认上传、下载均经过 CDN。在分离选项中选 **2**，上传直连源站，下载通过 CDN 的 HTTPS 入口。分享链接会暴露源站地址。客户端须支持 Xray `downloadSettings` 或 Mihomo `xhttp-opts.download-settings`，旧客户端可能忽略下载线路。

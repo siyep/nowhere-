@@ -2202,7 +2202,9 @@ Webhook 通知已保存（0600 权限）	Webhook notification saved (mode 0600)
 重载失败，正在自动回滚节点配置...	Reload failed; automatically rolling back node config...
 （AES-256-CBC PBKDF2，只留最近 5 份）	 (AES-256-CBC PBKDF2, keeping latest 5)
 （可用: install / add / edit / list / links / delete / update / health / repair / status / logs / restart / cnblock / fwd / uninstall）	 (available: install / add / edit / list / links / delete / update / health / repair / status / logs / restart / cnblock / fwd / uninstall)
-生成 / 轮换 REALITY ML-DSA-65 后量子签名	Generate / rotate REALITY ML-DSA-65 post-quantum signature
+ML-DSA-65 可选后量子服务器认证（新节点默认关闭）	ML-DSA-65 optional post-quantum server authentication (off by default for new nodes)
+开启 ML-DSA-65 可选后量子服务器认证？（默认关闭）	Enable optional ML-DSA-65 post-quantum server authentication? (default off)
+轮换 ML-DSA-65 密钥	Rotate ML-DSA-65 keys
 仅 REALITY 节点支持 ML-DSA-65 后量子签名	Only REALITY nodes support ML-DSA-65 post-quantum signature
 当前 Xray 内核不支持 mldsa65，请先升级内核	Current Xray core does not support mldsa65; please upgrade Xray first
 不可用（容器/内核受限）	unavailable (container/restricted kernel)

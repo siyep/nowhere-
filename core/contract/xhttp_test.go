@@ -97,7 +97,11 @@ func verifyPairedRoutes(t *testing.T, f *fixture, lang string) {
 		if strings.Contains(route, "reality") {
 			input = append(input, "3", "safe.invalid")
 		}
-		input = append(input, up, "192.0.2.10", "", up, down, "", "2001:db8::20", "", "2", "n", route, "")
+		input = append(input, up, "192.0.2.10", "", up, down, "", "2001:db8::20", "", "2", "n")
+		if strings.Contains(route, "reality") {
+			input = append(input, "")
+		}
+		input = append(input, route, "")
 		r := f.terminal(strings.Join(input, "\n"), "/usr/local/bin/adam", "xray", "add")
 		f.success(r)
 		hint := "That port is busy or already selected"
@@ -109,6 +113,8 @@ func verifyPairedRoutes(t *testing.T, f *fixture, lang string) {
 		u, err := url.Parse(link)
 		f.check(err)
 		equal(f, u.Hostname(), "192.0.2.10")
+		equal(f, strings.Contains(r.stdout, "ML-DSA-65"), strings.Contains(route, "reality"))
+		equal(f, strings.Contains(link, "pqv=") || strings.Contains(link, "mldsa65Verify"), false)
 		q := u.Query()
 		var extra map[string]any
 		f.check(json.Unmarshal([]byte(q.Get("extra")), &extra))
@@ -175,6 +181,21 @@ func verifyRouteLifecycle(f *fixture, run func(...string) result, root string) {
 			equal(f, fields["serverName"], any("new.example.test"))
 			sid := fields["shortId"].(string)
 			f.require(!strings.Contains(old, sid) && strings.Contains(updated, sid), "short ID rotation lost")
+		}
+		if strings.Contains(route, "reality") {
+			for _, mode := range []string{"on", "off"} {
+				f.success(run("edit", "pair", "--mldsa", mode))
+				link := run("links", "pair")
+				f.success(link)
+				enabled := mode == "on"
+				equal(f, strings.Contains(link.stdout, "pqv="), enabled && strings.HasPrefix(route, "reality"))
+				equal(f, strings.Contains(link.stdout, "mldsa65Verify"), enabled && strings.HasSuffix(route, "reality"))
+				count := 0
+				if enabled {
+					count = strings.Count(route, "reality")
+				}
+				equal(f, strings.Count(f.read(file), "mldsa65Seed"), count)
+			}
 		}
 		f.success(run("delete", "pair"))
 	}
