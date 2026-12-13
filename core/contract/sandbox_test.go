@@ -414,7 +414,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(snellStatus, "Recent maintenance records", "最近的维护记录")
 	expect(snellStatus, "19669", "19669")
 	expect(f.terminal("", adam, "snell", "restart"), "Snell restarted", "Snell 已重启")
-	addPort := f.terminal("19731\n\n3\nn\n\n\n", adam, "snell", "add-port")
+	addPort := f.terminal("19731\n\n3\nn\n\n\n\n", adam, "snell", "add-port")
 	expect(addPort, "A new port uses its own PSK and mode", "新端口使用独立的 PSK 与 mode")
 	expect(addPort, "unsafe-raw sends traffic in plaintext", "unsafe-raw 为明文传输")
 	extra := "/etc/snell/ports/19731.conf"
