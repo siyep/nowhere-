@@ -366,7 +366,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("1\ny\n", adam, "xray", "fwd", "delete"), "Deleted rule", "已删除规则")
 	f.checkFile("/etc/adam-xray/forward/f01.env", "-e", false)
 
-	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\nsnell.example.test\n测试节点\nn\n"
+	snellInput := "9\n1\n19668\n19669\n\n9\n3\nn\n9\n2\n\n\nsnell.example.test\n测试节点\nn\n"
 	checkFailure := func(r result, english, chinese string) {
 		t.Helper()
 		want := english
