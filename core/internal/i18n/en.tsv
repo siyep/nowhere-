@@ -3203,7 +3203,7 @@ verbose - 详细排障日志（含 broken pipe 与 DNS 细节）	verbose - detai
 出口网卡名称（填 - 清空恢复默认路由）	Egress interface name (enter - to clear and use the default route)
 切换日志级别（info / verbose）	Switch log level (info / verbose)
 将监听地址收紧为 127.0.0.1（强烈推荐）？	Restrict the listen address to 127.0.0.1 (strongly recommended)?
-开启自动更新？（beta 通道默认不建议无人值守自动升级，可在「自动更新」中设为仅通知或仅正式版）	Enable auto-update? (unattended upgrades on the beta channel are not recommended; set notify-only or stable-only under Auto-update)
+开启自动更新？（beta 通道默认不建议无人值守自动升级，可在「自动更新」中设为仅通知或仅正式版）	Enable automatic updates? (unattended upgrades on the beta channel are not recommended; set notify-only or stable-only under Auto-update)
 当前未发现可用 v6 正式版，测试版最新为	No v6 stable release found yet; the latest test build is
 指定出口网卡 egress-interface（可选，回车跳过）	Egress interface egress-interface (optional, Enter to skip)
 提示：beta 通道在测试期可能包含破坏性协议变更，服务端自动升级后客户端需同步更新，否则会断连。	Note: beta builds may contain breaking protocol changes; after the server auto-upgrades, clients must update too or they will disconnect.
