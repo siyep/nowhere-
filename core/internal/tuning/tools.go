@@ -168,6 +168,12 @@ func cpuLevel() int {
 	return level
 }
 
+// Fetch the XanMod signing key directly from the GitLab endpoint behind
+// dl.xanmod.org/archive.key. Only this request may follow cross-host HTTPS redirects.
+func readXanmodKey(ctx context.Context) ([]byte, error) {
+	return netdl.New().Read(ctx, "https://gitlab.com/afrd.gpg", 128<<10)
+}
+
 func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func(string)) (string, error) {
 	lease, err := acquire(ctx)
 	if err != nil {
@@ -203,7 +209,7 @@ func (m Manager) InstallXanmod(ctx context.Context, host XanmodHost, report func
 		}
 		return "", err
 	}
-	key, err := client.Read(ctx, "https://dl.xanmod.org/archive.key", 128<<10)
+	key, err := readXanmodKey(ctx)
 	if err != nil {
 		return "", err
 	}
