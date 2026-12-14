@@ -3322,3 +3322,8 @@ SSH 管理	SSH management
 上一版	Previous version
 上两版	Two versions back
 确认更改核心版本或锁定状态？	Change the core version or pin?
+Xray 核心选项	Xray core options
+全局：DNS、路由、日志、UDP、出站 mux、分片和噪声、sockopt	Global: DNS, routing, logging, UDP, outbound mux, fragmentation, noise and sockopt
+单节点：嗅探与入站 sockopt	Single node: sniffing and inbound sockopt
+输入完整 JSON 替换该范围选项，{} 重置，回车取消（不修改分享链接）：	Replace this scope with JSON, {} to reset, Enter to cancel (share links unchanged):
+请选择 [0-20]: 	Choose [0-20]:

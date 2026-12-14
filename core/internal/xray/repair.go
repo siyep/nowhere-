@@ -284,8 +284,11 @@ func baseChanges(forwards []inbound, blockChina bool, gid int) ([]fileChange, er
 		return nil, err
 	}
 	var exits []byte
+	base, err = configuredBase(base, xs)
+	if err != nil {
+		return nil, err
+	}
 	if len(xs) > 0 {
-		base, err = routeExits(base, xs)
 		if err != nil {
 			return nil, err
 		}
