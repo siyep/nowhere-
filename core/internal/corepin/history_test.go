@@ -40,11 +40,11 @@ func TestPair(t *testing.T) {
 			}
 		}
 	}
-	if p.Restore(1, func() error { return errors.New("probe failed") }) == nil {
+	if p.Restore(1, func() error { return nil }, func() error { return errors.New("probe failed") }) == nil {
 		t.Fatal("health failure ignored")
 	}
 	check("d")
-	if e := p.Restore(2, func() error { return nil }); e != nil {
+	if e := p.Restore(2, func() error { return nil }, func() error { return nil }); e != nil {
 		t.Fatal(e)
 	}
 	check("b")
@@ -82,5 +82,33 @@ func TestObserveDaemon(t *testing.T) {
 		if (observe(context.Background(), cmd, 100*time.Millisecond) == nil) != v.ok {
 			t.Fatal(v.cmd)
 		}
+	}
+}
+func TestWholeDirectoryRecovery(t *testing.T) {
+	d := t.TempDir()
+	p := Layout{d + "/xray", d + "/etc", d + "/history"}
+	os.Mkdir(p.Dir, 0700)
+	os.WriteFile(p.Bin, []byte("original"), 0700)
+	os.Symlink("../archive/example.pem", p.Dir+"/fullchain.pem")
+	if _, e := p.snapshot(); e != nil {
+		t.Fatal(e)
+	}
+	os.WriteFile(p.Dir+"/stale", nil, 0600)
+	os.Remove(p.Dir + "/fullchain.pem")
+	var order string
+	if e := p.Restore(1, func() error { order += "stop"; return nil }, func() error {
+		order += "probe"
+		if _, e := os.Stat(p.Dir + "/stale"); !os.IsNotExist(e) {
+			t.Fatal("stale file")
+		}
+		if target, e := os.Readlink(p.Dir + "/fullchain.pem"); e != nil || target != "../archive/example.pem" {
+			t.Fatal(e)
+		}
+		return nil
+	}); e != nil || order != "stopprobe" {
+		t.Fatal(e, order)
+	}
+	if p.files()[2] != d+"/geoip.dat" || p.files()[3] != d+"/geosite.dat" {
+		t.Fatal("asset location")
 	}
 }

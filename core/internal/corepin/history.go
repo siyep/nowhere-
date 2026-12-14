@@ -173,7 +173,37 @@ func (p Layout) prune() error {
 	}
 	return nil
 }
-func (p Layout) replace(dir string) error {
+
+// Stage each replacement on its destination filesystem. Directory exchange
+// removes files absent from the selected generation, including stale fragments.
+type swap struct {
+	live, next string
+	old, new   bool
+}
+
+func (s swap) apply(undo bool) error {
+	if s.old && s.new {
+		return unix.Renameat2(unix.AT_FDCWD, s.next, unix.AT_FDCWD, s.live, unix.RENAME_EXCHANGE)
+	}
+	if !s.old && !s.new {
+		return nil
+	}
+	if s.new != undo {
+		return os.Rename(s.next, s.live)
+	}
+	return os.Rename(s.live, s.next)
+}
+func (p Layout) Restore(index int, stop, repair func() error) error {
+	dirs := p.List()
+	if index < 1 || index > len(dirs) || index > 2 {
+		return errors.New("snapshot not found")
+	}
+	dir := dirs[index-1]
+	tag, e := os.ReadFile(dir + "/pin")
+	if e != nil {
+		return e
+	}
+	var changes []swap
 	for i, path := range p.files() {
 		src := fmt.Sprintf("%s/%d", dir, i)
 		tmp, e := os.MkdirTemp(filepath.Dir(path), ".adam-swap-")
@@ -181,53 +211,60 @@ func (p Layout) replace(dir string) error {
 			return e
 		}
 		defer os.RemoveAll(tmp)
-		next := tmp + "/next"
-		_, err := os.Lstat(path)
-		if _, e = os.Lstat(src); os.IsNotExist(e) && path != p.Bin {
-			if err == nil {
-				if e = os.Rename(path, next); e != nil {
-					return e
-				}
+		_, e = os.Lstat(path)
+		if e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		item := swap{live: path, next: tmp + "/next", old: e == nil}
+		info, e := os.Lstat(src)
+		if e == nil {
+			if i == 1 && !info.IsDir() || i != 1 && !info.Mode().IsRegular() {
+				return errors.New("invalid generation member")
 			}
-			continue
-		}
-		if e = copyTree(src, next); e != nil {
+			if e = copyTree(src, item.next); e != nil {
+				return e
+			}
+			item.new = true
+		} else if i < 2 || !os.IsNotExist(e) {
 			return e
 		}
-		if os.IsNotExist(err) {
-			e = os.Rename(next, path)
-		} else {
-			e = unix.Renameat2(unix.AT_FDCWD, next, unix.AT_FDCWD, path, unix.RENAME_EXCHANGE)
-		}
-		if e != nil {
-			return e
-		}
-	}
-	tag, e := os.ReadFile(dir + "/pin")
-	if e != nil {
-		return e
-	}
-	return p.Pin(string(tag))
-}
-func (p Layout) Restore(index int, repair func() error) error {
-	dirs := p.List()
-	if index < 1 || index > len(dirs) || index > 2 {
-		return errors.New("snapshot not found")
+		changes = append(changes, item)
 	}
 	prior, e := p.snapshot()
 	if e != nil {
 		return e
 	}
-	if e = p.replace(dirs[index-1]); e == nil {
-		e = repair()
-	}
-	if e != nil {
-		if back := p.replace(prior); back != nil {
-			return errors.Join(e, back)
-		}
+	original := p.Tag()
+	if e = stop(); e != nil {
 		return errors.Join(e, repair(), os.RemoveAll(prior))
 	}
-	return errors.Join(os.RemoveAll(dirs[index-1]), p.prune())
+	done := 0
+	for _, item := range changes {
+		if e = item.apply(false); e != nil {
+			break
+		}
+		done++
+	}
+	if e == nil {
+		e = p.Pin(string(tag))
+	}
+	if e == nil {
+		if e = repair(); e != nil {
+			e = errors.Join(e, stop())
+		}
+	}
+	if e == nil {
+		return errors.Join(os.RemoveAll(dir), p.prune())
+	}
+	var recovery error
+	for i := done - 1; i >= 0; i-- {
+		recovery = errors.Join(recovery, changes[i].apply(true))
+	}
+	recovery = errors.Join(recovery, p.Pin(original), repair())
+	if recovery == nil {
+		recovery = os.RemoveAll(prior)
+	}
+	return errors.Join(e, recovery)
 }
 
 type policyKey struct{}

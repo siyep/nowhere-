@@ -10,11 +10,13 @@ import (
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
 	"github.com/siyep/nowhere-/core/internal/xray"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -107,7 +109,22 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 			return e
 		}
 		defer lease.Close()
-		return p.Restore(*index, func() error {
+		stop := func() error {
+			if ctl.Init == "none" {
+				return nil
+			}
+			units := []string{map[string]string{"xray": "adam-xray", "realm": "adam-realm", "snell": "snell", "nowhere": "nowhere"}[name]}
+			if name == "snell" {
+				_, extra := ports.SnellPorts(ports.Discover(ctx, ""))
+				for _, port := range extra {
+					units = append(units, "snell-port@"+strconv.Itoa(port))
+				}
+			}
+			return ports.StopManaged(ctx, ctl, name, p.Bin, units...)
+		}
+		return p.Restore(*index, stop, func() error {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+			defer cancel()
 			switch name {
 			case "xray":
 				return xray.Repair(ctx, ctl)
