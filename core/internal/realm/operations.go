@@ -59,13 +59,18 @@ func TestConnections(ctx context.Context, out io.Writer) error {
 			fmt.Fprintf(out, "%s %s UDP\n", rule.ID, remote)
 			continue
 		}
+		dialer.LocalAddr = nil
+		if ip := v["RULE_THROUGH"]; ip != "" {
+			dialer.LocalAddr = &net.TCPAddr{IP: net.ParseIP(ip)}
+		}
+		start := time.Now()
 		conn, err := dialer.DialContext(ctx, "tcp", remote)
 		if err != nil {
 			result = errors.Join(result, fmt.Errorf("rule %s: %w", rule.ID, err))
 			continue
 		}
 		_ = conn.Close()
-		fmt.Fprintf(out, "%s %s reachable\n", rule.ID, remote)
+		fmt.Fprintf(out, "%s %s reachable RTT=%s\n", rule.ID, remote, time.Since(start).Round(time.Microsecond))
 	}
 	return result
 }

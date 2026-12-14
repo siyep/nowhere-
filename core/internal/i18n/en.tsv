@@ -3260,3 +3260,5 @@ Vision 回落目标 host:port 或 off（默认关闭）	Vision fallback host:por
 请输入有效的 host:port，不能回落到自身监听端口	Enter a valid host:port other than the local listener
 PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY protocol version (0 disabled, use 1 or 2 only if supported by the receiver)
 请输入 0、1 或 2	Enter 0, 1 or 2
+向目标发送 PROXY Protocol？	Send PROXY protocol to the backend?
+警告：后端必须支持所选的 PROXY Protocol 版本，否则连接会失败。	Warning: the backend must accept the selected PROXY protocol version or connections will fail.

@@ -80,6 +80,18 @@ func renderRule(id string, props map[string]string) (rule, error) {
 	if err != nil || local.Zone() != "" || lport == 0 || rport == 0 || !config.IsSafeHost(remote) {
 		return rule{}, fmt.Errorf("invalid listener or remote address")
 	}
+	version := props["RULE_SEND_PROXY_VERSION"]
+	if version == "" {
+		version = "2"
+	}
+	if version != "1" && version != "2" {
+		return rule{}, fmt.Errorf("send_proxy_version requires 1 or 2")
+	}
+	if v := props["RULE_THROUGH"]; v != "" {
+		if a, e := netip.ParseAddr(v); e != nil || a.Zone() != "" {
+			return rule{}, fmt.Errorf("through requires a source IP")
+		}
+	}
 	tcp, udp := true, true
 	switch props["RULE_PROTO"] {
 	case "tcp":
@@ -126,7 +138,7 @@ func renderRule(id string, props map[string]string) (rule, error) {
 	}
 	fmt.Fprintf(&text, "network = { no_tcp = %t, use_udp = %t", !tcp, udp)
 	for _, flag := range []struct{ key, content string }{
-		{"RULE_SEND_PROXY", ", send_proxy = true, send_proxy_version = 2"},
+		{"RULE_SEND_PROXY", ", send_proxy = true, send_proxy_version = " + version},
 		{"RULE_ACCEPT_PROXY", ", accept_proxy = true"}, {"RULE_SEND_MPTCP", ", send_mptcp = true"}, {"RULE_ACCEPT_MPTCP", ", accept_mptcp = true"},
 	} {
 		if props[flag.key] == "1" {

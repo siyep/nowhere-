@@ -36,7 +36,7 @@ N_NAME="secretNAME"
 	}
 	for _, format := range []string{"mihomo", "surge", "singbox"} {
 		var out bytes.Buffer
-		if run([]string{"export", "--format", format, "--raw"}, &out, &out) != 0 || !strings.Contains(out.String(), "secretPSK") || strings.Contains(out.String(), "Generated") || strings.Contains(out.String(), "[Proxy]") || strings.Contains(out.String(), "proxies:") || format == "singbox" && !json.Valid(out.Bytes()) {
+		if run([]string{"export", "--format", format, "--raw", "--override-addr", "edge.example.org:45001"}, &out, &out) != 0 || !strings.Contains(out.String(), "edge.example.org") || !strings.Contains(out.String(), "45001") || !strings.Contains(out.String(), "secretPSK") || strings.Contains(out.String(), "Generated") || strings.Contains(out.String(), "[Proxy]") || strings.Contains(out.String(), "proxies:") || format == "singbox" && !json.Valid(out.Bytes()) {
 			t.Fatal(format, out.String())
 		}
 	}
