@@ -19,7 +19,7 @@ func init() {
 	op := strings.Join(os.Args[1:], " ")
 	f.WriteString(op + "\n")
 	f.Close()
-	if op == "start ssh.service" || strings.Contains(op, "is-active") || strings.Contains(op, "is-enabled") && !strings.Contains(op, "ssh.socket") {
+	if op == "start ssh.service" && os.Getenv("SSH_TEST_SUCCESS") == "" || strings.Contains(op, "is-active") || strings.Contains(op, "is-enabled") && !strings.Contains(op, "ssh.socket") {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -43,13 +43,25 @@ func TestSocketRecovery(t *testing.T) {
 		t.Fatal("missed enabled socket")
 	}
 	s.Socket.Active = true
+	t.Setenv("SSH_TEST_SUCCESS", "yes")
+	if e = s.switchService(ctx); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.persistService(ctx); e != nil {
+		t.Fatal(e)
+	}
+	calls, _ := os.ReadFile(dir + "/calls")
+	if !strings.Contains(string(calls), "disable ssh.socket\nenable ssh.service\ndaemon-reload\n") {
+		t.Fatal(string(calls))
+	}
+	t.Setenv("SSH_TEST_SUCCESS", "")
 	if s.switchService(ctx) == nil {
 		t.Fatal("ignored start failure")
 	}
 	if e = s.recoverService(ctx); e != nil {
 		t.Fatal(e)
 	}
-	calls, _ := os.ReadFile(dir + "/calls")
+	calls, _ = os.ReadFile(dir + "/calls")
 	if !strings.Contains(string(calls), "stop ssh.socket\nstop ssh.service\nstart ssh.service\n") || !strings.HasSuffix(string(calls), "start ssh.socket\n") {
 		t.Fatal(string(calls))
 	}

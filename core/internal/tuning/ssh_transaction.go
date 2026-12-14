@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/ports"
 )
 
@@ -322,10 +323,15 @@ func (s *sshTxn) rollback() error {
 			result = errors.Join(result, s.save())
 		}
 	}
+	// Stopping ssh.service may remove RuntimeDirectory=sshd. Recreate it
+	// before the standalone validation even when the failed start never did.
+	if s.Socket.Active {
+		result = errors.Join(result, os.MkdirAll("/run/sshd", 0755))
+	}
 	result = errors.Join(result, s.labels(ctx))
-	if e := s.run(ctx, "sshd", "-t"); e != nil {
-		result = errors.Join(result, e)
-	} else {
+	testErr := s.run(ctx, "sshd", "-t")
+	result = errors.Join(result, testErr)
+	if testErr == nil || s.Socket.Active {
 		result = errors.Join(result, s.recoverService(ctx), s.probe(ctx, s.Old))
 	}
 	if result == nil {
@@ -583,6 +589,9 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 				return e
 			}
 		}
+		if e = s.run(ctx, "sshd", "-t"); e != nil {
+			return e
+		}
 		if e = s.collectIncludes(sshMain, 0); e != nil {
 			return e
 		}
@@ -695,7 +704,9 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	if e = s.installKey(); e != nil {
 		return e
 	}
-	return s.phase(ctx, false)
+	change, cancel := context.WithDeadline(ctx, s.Deadline)
+	defer cancel()
+	return s.phase(change, false)
 }
 func (m Manager) FinishSSH(ctx context.Context, dir, action string) error {
 	if action == "watchdog" {
@@ -713,7 +724,8 @@ func (m Manager) FinishSSH(ctx context.Context, dir, action string) error {
 			}
 		}
 	}
-	lease, e := acquire(ctx)
+	// A delayed watchdog must still restore the host after a competing tuning operation.
+	lease, e := lock.Acquire(ctx, "/run/adam-tuning.lock")
 	if e != nil {
 		return e
 	}
@@ -738,7 +750,9 @@ func (m Manager) FinishSSH(ctx context.Context, dir, action string) error {
 	if time.Now().After(s.Deadline) {
 		return errors.Join(errors.New("SSH confirmation expired"), s.rollback())
 	}
-	if e = s.phase(ctx, true); e == nil && time.Now().Before(s.Deadline) {
+	change, cancel := context.WithDeadline(ctx, s.Deadline)
+	defer cancel()
+	if e = s.phase(change, true); e == nil && time.Now().Before(s.Deadline) {
 		e = s.finish("committed")
 		if e == nil {
 			return nil

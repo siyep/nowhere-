@@ -14,14 +14,17 @@ func (s *sshTxn) labels(ctx context.Context) error {
 	if !s.SELinux {
 		return nil
 	}
-	args := []string{"restorecon", sshMain}
-	for _, f := range s.Files[1:] {
+	args := []string{"restorecon"}
+	for _, f := range s.Files {
 		if _, e := os.Stat(f.Path); e == nil {
 			args = append(args, f.Path)
 		}
 	}
 	if _, e := os.Stat("/root/.ssh"); e == nil {
 		args = append(args, "/root/.ssh")
+	}
+	if len(args) == 1 {
+		return nil
 	}
 	return s.run(ctx, args...)
 }
