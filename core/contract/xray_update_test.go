@@ -36,6 +36,8 @@ func contractXrayUpdate(t *testing.T, args []string) {
 	f.setenv("HTTPS_PROXY", "http://"+f.readText(tmp+"/address"))
 	f.setenv("SSL_CERT_FILE", tmp+"/ca.pem")
 	xr := "/etc/adam-xray"
+	f.mkdirAll(xr + "/conf.d")
+	f.write(xr+"/conf.d/00-base.json", "{}")
 	bin = "/opt/adam-xray/xray"
 	f.stub(bin, "xray-update-bin")
 	f.stub(tmp+"/bin/systemctl", "xray-update-systemctl")
