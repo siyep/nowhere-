@@ -414,7 +414,8 @@ func (n nowhereCLI) installPortal(ctx context.Context, action, adam string, args
 		plugin := firstValue(options.Values["DNS_API_VALUE"], old["DNS_API_VALUE"])
 		var err error
 		options.DNS, err = dns.options(plugin)
-		if options.Values["CERT_METHOD_VALUE"] == "cloudflare-dns" {
+		// Explicit reconfiguration must test replacement credentials before saving them.
+		if options.Values["CERT_METHOD_VALUE"] == "cloudflare-dns" && (action == "install" || dns.wildcard != "" && dns.tokenFile == "" && dns.keyFile == "") {
 			options.CheckCertificateReuse = true
 		}
 		if err != nil {

@@ -414,8 +414,12 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	chain, key := values["CRT_VALUE"], values["KEY_PEM_VALUE"]
 	dns := options.DNS
 	issue := acme.IssueWithDNS
-	if managed := acme.Reusable(method, domain, dns.Wildcard); options.CheckCertificateReuse && managed.Chain != "" {
-		if chain != "" && key != "" {
+	if dns.Wildcard != "" {
+		chain, key = "", ""
+	}
+	if options.CheckCertificateReuse && acme.ManagedCertificate(method, domain).Chain != "" {
+		managed := acme.Reusable(method, domain, dns.Wildcard)
+		if chain != "" && key != "" && managed.Chain != "" {
 			managed = acme.Certificate{Chain: chain, Key: key}
 		}
 		chain, key = "", ""
