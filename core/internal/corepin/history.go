@@ -260,11 +260,11 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 	for i := done - 1; i >= 0; i-- {
 		recovery = errors.Join(recovery, changes[i].apply(true))
 	}
-	recovery = errors.Join(recovery, p.Pin(original), repair())
+	recovery = errors.Join(recovery, p.Pin(original))
 	if recovery == nil {
 		recovery = os.RemoveAll(prior)
 	}
-	return errors.Join(e, recovery)
+	return errors.Join(e, recovery, repair())
 }
 
 type policyKey struct{}
