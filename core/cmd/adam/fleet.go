@@ -199,14 +199,12 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 				}
 				continue
 			}
-			data, e := fleet.SSH(v, nil, "fleet", "pack")
-			if e != nil {
-				return e
-			}
-			if e = checkArchive(data); e != nil {
-				return e
-			}
-			key, e := s.Upload(v.Name, data)
+			var key string
+			e = privateArchive(func(w io.Writer) error { return fleet.Stream(v, nil, w, "fleet", "pack") }, func(f *os.File) error {
+				var err error
+				key, err = s.Upload(v.Name, f)
+				return err
+			})
 			if e != nil {
 				return e
 			}
@@ -214,48 +212,56 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		}
 		return nil
 	case "restore", "download":
-		data, e := s.Download(*obj)
-		if e != nil {
-			return e
-		}
-		if e = checkArchive(data); e != nil {
-			return e
-		}
-		if op == "download" {
-			f, e := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if e != nil {
+		return privateArchive(func(w io.Writer) error { return s.Download(*obj, w) }, func(data *os.File) error {
+			if op == "download" {
+				f, e := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				if e != nil {
+					return e
+				}
+				_, e = io.Copy(f, data)
+				e = errors.Join(e, f.Close())
+				if e != nil {
+					os.Remove(*out)
+				}
 				return e
 			}
-			_, e = f.Write(data)
-			return errors.Join(e, f.Close())
-		}
-		if n.Name == "" {
-			return errors.New("restore requires --node")
-		}
-		cmd := []string{"--yes", "fleet", "unpack"}
-		if *ip != "" {
-			if _, e := netip.ParseAddr(*ip); e != nil {
-				return e
+			if n.Name == "" {
+				return errors.New("restore requires --node")
 			}
-			cmd = append(cmd, "--new-ip", *ip)
-		}
-		_, e = fleet.SSH(ns[0], data, cmd...)
-		return e
+			cmd := []string{"--yes", "fleet", "unpack"}
+			if *ip != "" {
+				if _, e := netip.ParseAddr(*ip); e != nil {
+					return e
+				}
+				cmd = append(cmd, "--new-ip", *ip)
+			}
+			return fleet.Stream(ns[0], data, io.Discard, cmd...)
+		})
 	}
 	return nil
 }
 
-func checkArchive(b []byte) error {
+func privateArchive(write func(io.Writer) error, use func(*os.File) error) error {
 	dir, e := os.MkdirTemp("", "adam-check-*")
 	if e != nil {
 		return e
 	}
 	defer os.RemoveAll(dir)
-	f := filepath.Join(dir, "input.tgz")
-	if e = os.WriteFile(f, b, 0600); e != nil {
+	f, e := os.CreateTemp(dir, "*.tgz")
+	if e != nil {
 		return e
 	}
-	return backup.ValidateArchive(f)
+	defer f.Close()
+	if e = write(f); e != nil {
+		return e
+	}
+	if e = backup.ValidateArchive(f.Name()); e != nil {
+		return e
+	}
+	if _, e = f.Seek(0, io.SeekStart); e != nil {
+		return e
+	}
+	return use(f)
 }
 
 func streamBackup(g guide, o cliOpts, op, ip string) error {
@@ -293,11 +299,12 @@ func streamBackup(g guide, o cliOpts, op, ip string) error {
 		return e
 	}
 	p := filepath.Join(dir, "input.tgz")
-	data, e := io.ReadAll(io.LimitReader(os.Stdin, fleet.Limit+1))
-	if e != nil || len(data) > fleet.Limit {
-		return errors.New("invalid backup stream")
+	f, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
 	}
-	if e = os.WriteFile(p, data, 0600); e != nil {
+	_, e = io.Copy(f, os.Stdin)
+	if e = errors.Join(e, f.Close()); e != nil {
 		return e
 	}
 	args := []string{p}

@@ -115,16 +115,23 @@ func TestEncryptedRotation(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(result))}, nil
 	})
-	key, e := s.Upload("edge", []byte("confidential"))
+	key, e := s.Upload("edge", strings.NewReader("confidential"))
 	if e != nil || !deleted || bytes.Contains(body, []byte("confidential")) {
 		t.Fatal(e)
 	}
-	b, e := s.Download(key)
-	if e != nil || string(b) != "confidential" {
+	var b bytes.Buffer
+	e = s.Download(key, &b)
+	if e != nil || b.String() != "confidential" {
 		t.Fatal(e)
 	}
+	if body[0] != version {
+		t.Fatal("version")
+	}
+	if s.Download(strings.Replace(key, "edge/", "exit/", 1), io.Discard) == nil {
+		t.Fatal("unbound node")
+	}
 	body[31] ^= 1
-	if _, e = s.Download(key); e == nil {
+	if e = s.Download(key, io.Discard); e == nil {
 		t.Fatal("accepted tampered object")
 	}
 }
@@ -159,3 +166,67 @@ func TestBaselineEveryNodeAndSSH(t *testing.T) {
 		t.Fatal("identity")
 	}
 }
+func TestNestedPrefixPaginationAndErrors(t *testing.T) {
+	s := Store{Prefix: "prod/backup", Bucket: "test", Account: "example", Secret: "neverprint"}
+	calls := 0
+	s.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		var body string
+		code := 200
+		switch calls {
+		case 1:
+			if req.URL.Query().Get("prefix") != "prod/backup/node/" {
+				t.Fatal(req.URL.Path)
+			}
+			body = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a+/=</NextContinuationToken></ListBucketResult>"
+		case 2:
+			if req.URL.Query().Get("continuation-token") != "a+/=" {
+				t.Fatal("lost token")
+			}
+			body = "<ListBucketResult><Contents><Key>prod/backup/node/20261201T000000Z-0000000000000000.tgz.gcm</Key></Contents></ListBucketResult>"
+		default:
+			code = 403
+			body = "<Error><Code>Denied</Code><Message>reject neverprint</Message></Error>"
+		}
+		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	keys, e := s.List("node")
+	if e != nil || len(keys) != 1 || !strings.HasPrefix(keys[0], "node/") {
+		t.Fatal(e, keys)
+	}
+	e = s.Download(keys[0], io.Discard)
+	if e == nil || !strings.Contains(e.Error(), "Denied reject") || strings.Contains(e.Error(), s.Secret) {
+		t.Fatal("unsafe error")
+	}
+}
+func TestLargeStream(t *testing.T) {
+	s := Store{Passphrase: "large file regression"}
+	var buf bytes.Buffer
+	s.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		switch r.Method {
+		case "PUT":
+			io.Copy(&buf, r.Body)
+		case "GET":
+			if r.URL.RawQuery != "" {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("<ListBucketResult/>"))}, nil
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(buf.Bytes()))}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	})
+	key, e := s.Upload("n", io.LimitReader(zeroes{}, 17<<20))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Download(key, io.Discard); e != nil {
+		t.Fatal(e)
+	}
+	buf.Truncate(buf.Len() - 1)
+	if s.Download(key, io.Discard) == nil {
+		t.Fatal("missing trailer accepted")
+	}
+}
+
+type zeroes struct{}
+
+func (zeroes) Read(p []byte) (int, error) { clear(p); return len(p), nil }

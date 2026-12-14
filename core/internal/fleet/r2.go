@@ -1,13 +1,13 @@
 package fleet
 
 import (
-	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -60,7 +60,21 @@ func mac(k []byte, v string) []byte {
 	h.Write([]byte(v))
 	return h.Sum(nil)
 }
-func (s Store) request(method, obj string, q url.Values, b []byte) ([]byte, error) {
+func (s Store) request(method, obj string, q url.Values, file *os.File) (io.ReadCloser, error) {
+	h := sha256.New()
+	var data io.Reader
+	var size int64
+	if file != nil {
+		var e error
+		size, e = file.Seek(0, io.SeekEnd)
+		if e != nil {
+			return nil, e
+		}
+		if _, e = io.Copy(h, io.NewSectionReader(file, 0, size)); e != nil {
+			return nil, e
+		}
+		data = io.NewSectionReader(file, 0, size)
+	}
 	path := "/" + s.Bucket
 	if obj != "" {
 		if !objectRE.MatchString(obj) {
@@ -68,13 +82,14 @@ func (s Store) request(method, obj string, q url.Values, b []byte) ([]byte, erro
 		}
 		path += "/" + s.Prefix + "/" + obj
 	}
-	req, e := http.NewRequest(method, "https://"+s.Account+".r2.cloudflarestorage.com"+path, bytes.NewReader(b))
+	req, e := http.NewRequest(method, "https://"+s.Account+".r2.cloudflarestorage.com"+path, data)
 	if e != nil {
 		return nil, e
 	}
 	req.URL.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 	date := time.Now().UTC().Format("20060102T150405Z")
-	hash := fmt.Sprintf("%x", sha256.Sum256(b))
+	req.ContentLength = size
+	hash := fmt.Sprintf("%x", h.Sum(nil))
 	req.Header.Set("X-Amz-Date", date)
 	req.Header.Set("X-Amz-Content-Sha256", hash)
 	headers := "host;x-amz-content-sha256;x-amz-date"
@@ -91,15 +106,19 @@ func (s Store) request(method, obj string, q url.Values, b []byte) ([]byte, erro
 	if e != nil {
 		return nil, errors.New("R2 connection failed")
 	}
-	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("R2 HTTP %d", res.StatusCode)
+		defer res.Body.Close()
+		var reason struct{ Code, Message string }
+		_ = xml.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&reason)
+		msg := strings.Join(strings.Fields(reason.Code+" "+reason.Message), " ")
+		for _, v := range []string{s.Access, s.Secret, s.Passphrase} {
+			if v != "" {
+				msg = strings.ReplaceAll(msg, v, "[redacted]")
+			}
+		}
+		return nil, fmt.Errorf("R2 HTTP %d: %.300q", res.StatusCode, msg)
 	}
-	data, e := io.ReadAll(io.LimitReader(res.Body, Limit+1025))
-	if e != nil || len(data) > Limit+1024 {
-		return nil, errors.New("invalid R2 response")
-	}
-	return data, nil
+	return res.Body, nil
 }
 
 func (s Store) List(name string) ([]string, error) {
@@ -109,6 +128,7 @@ func (s Store) List(name string) ([]string, error) {
 	prefix := s.Prefix + "/" + name + "/"
 	q := url.Values{"list-type": {"2"}, "prefix": {prefix}}
 	var keys []string
+	seen := map[string]bool{}
 	for {
 		b, e := s.request("GET", "", q, nil)
 		if e != nil {
@@ -119,7 +139,9 @@ func (s Store) List(name string) ([]string, error) {
 			NextContinuationToken string
 			IsTruncated           bool
 		}
-		if xml.Unmarshal(b, &page) != nil {
+		e = xml.NewDecoder(b).Decode(&page)
+		b.Close()
+		if e != nil {
 			return nil, errors.New("invalid R2 listing")
 		}
 		for _, k := range page.Keys {
@@ -131,9 +153,10 @@ func (s Store) List(name string) ([]string, error) {
 		if !page.IsTruncated {
 			break
 		}
-		if page.NextContinuationToken == "" || page.NextContinuationToken == q.Get("continuation-token") {
+		if page.NextContinuationToken == "" || seen[page.NextContinuationToken] {
 			return nil, errors.New("invalid R2 pagination")
 		}
+		seen[page.NextContinuationToken] = true
 		q.Set("continuation-token", page.NextContinuationToken)
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(keys)))
@@ -151,7 +174,7 @@ func (s Store) aead(salt []byte) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCMWithRandomNonce(block)
 }
-func (s Store) Upload(name string, archive []byte) (string, error) {
+func (s Store) Upload(name string, archive io.Reader) (string, error) {
 	salt := make([]byte, 16)
 	if _, e := rand.Read(salt); e != nil {
 		return "", e
@@ -161,10 +184,23 @@ func (s Store) Upload(name string, archive []byte) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	data := a.Seal(salt, nil, archive, []byte(obj))
-	if _, e = s.request("PUT", obj, nil, data); e != nil {
+	f, e := os.CreateTemp("", "adam-r2-*.gcm")
+	if e != nil {
 		return "", e
 	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, e = f.Write(append([]byte{version}, salt...)); e != nil {
+		return "", e
+	}
+	if e = sealFrames(a, obj, archive, f); e != nil {
+		return "", e
+	}
+	body, e := s.request("PUT", obj, nil, f)
+	if e != nil {
+		return "", e
+	}
+	body.Close()
 	keys, e := s.List(name)
 	if e != nil {
 		return obj, e
@@ -178,23 +214,78 @@ func (s Store) Upload(name string, archive []byte) (string, error) {
 			left--
 			continue
 		}
-		if _, e = s.request("DELETE", k, nil, nil); e != nil {
+		body, e := s.request("DELETE", k, nil, nil)
+		if e != nil {
 			return obj, e
 		}
+		body.Close()
 	}
 	return obj, nil
 }
-func (s Store) Download(obj string) ([]byte, error) {
-	b, e := s.request("GET", obj, nil, nil)
+
+// v1: version, 16-byte salt, then length-prefixed independently authenticated
+// frames. An authenticated empty frame commits the stream against truncation.
+const version byte = 1
+const frameSize = 1 << 20
+
+func aad(obj string, seq uint64) []byte {
+	node, _, _ := strings.Cut(obj, "/")
+	return binary.BigEndian.AppendUint64(append([]byte{version}, node+"\x00"+obj...), seq)
+}
+func sealFrames(a cipher.AEAD, obj string, r io.Reader, w io.Writer) error {
+	buf := make([]byte, frameSize)
+	for seq := uint64(0); ; seq++ {
+		n, e := io.ReadFull(r, buf)
+		if e != nil && e != io.EOF && e != io.ErrUnexpectedEOF {
+			return e
+		}
+		b := a.Seal(nil, nil, buf[:n], aad(obj, seq))
+		if e = binary.Write(w, binary.BigEndian, uint32(len(b))); e != nil {
+			return e
+		}
+		if _, e = w.Write(b); e != nil {
+			return e
+		}
+		if n == 0 {
+			return nil
+		}
+	}
+}
+func (s Store) Download(obj string, out io.Writer) error {
+	r, e := s.request("GET", obj, nil, nil)
 	if e != nil {
-		return nil, e
+		return e
 	}
-	if len(b) < 44 {
-		return nil, errors.New("truncated backup")
+	defer r.Close()
+	var header [17]byte
+	if _, e = io.ReadFull(r, header[:]); e != nil || header[0] != version {
+		return errors.New("invalid backup version")
 	}
-	a, e := s.aead(b[:16])
+	a, e := s.aead(header[1:])
 	if e != nil {
-		return nil, e
+		return e
 	}
-	return a.Open(nil, nil, b[16:], []byte(obj))
+	buf := make([]byte, frameSize+a.Overhead())
+	for seq := uint64(0); ; seq++ {
+		var size uint32
+		if e = binary.Read(r, binary.BigEndian, &size); e != nil || size > uint32(len(buf)) || size < uint32(a.Overhead()) {
+			return errors.New("invalid or truncated backup frame")
+		}
+		if _, e = io.ReadFull(r, buf[:size]); e != nil {
+			return e
+		}
+		plain, e := a.Open(nil, nil, buf[:size], aad(obj, seq))
+		if e != nil {
+			return e
+		}
+		if len(plain) == 0 {
+			if _, e = io.ReadFull(r, buf[:1]); e != io.EOF {
+				return errors.New("unexpected backup suffix")
+			}
+			return nil
+		}
+		if _, e = out.Write(plain); e != nil {
+			return e
+		}
+	}
 }
