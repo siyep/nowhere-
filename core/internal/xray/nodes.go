@@ -193,9 +193,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 				return err
 			}
 		}
-		if options.Type == "xhttp-tls" && options.Certificate == "" && options.Issuer == "cloudflare-dns" && options.DNS.Wildcard != "" {
+		if options.Type == "xhttp-tls" && options.Certificate == "" && options.Issuer == "cloudflare-dns" {
 			existing := acme.Reusable(options.Issuer, options.Domain, options.DNS.Wildcard)
-			if existing.Chain != "" {
+			if left, ok := existing.RemainingValidity(options.Domain, time.Now()); ok && left >= acme.MinimumReuseValidity {
 				options.Certificate, options.Key, options.ReuseCertificate = existing.Chain, existing.Key, true
 				n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"] = existing.Chain, existing.Key
 			}
