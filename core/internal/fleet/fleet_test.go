@@ -34,12 +34,15 @@ func TestInventoryAndCanary(t *testing.T) {
 		if n.Name != "edge" {
 			t.Fatal("passed failed canary")
 		}
+		if args[0] == "status" {
+			return []byte(`{"services":{"snell":{"installed":true,"state":"active"}}}`), nil
+		}
 		if args[0] == "doctor" {
 			return nil, errors.New("offline")
 		}
 		return []byte("secret"), nil
 	}
-	if ns.Run(&out, r, "upgrade", true) == nil || calls != 2 || strings.Contains(out.String(), "secret") {
+	if ns.Run(&out, r, "upgrade", true) == nil || calls != 3 || strings.Contains(out.String(), "secret") {
 		t.Fatal(out.String(), calls)
 	}
 	ns[0].Via = "exit"

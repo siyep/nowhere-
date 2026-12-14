@@ -130,9 +130,17 @@ type service struct {
 func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 	for i, n := range ns {
 		op := action
+		var before struct{ Services map[string]service }
 		if op == "upgrade" {
 			if canary && i == 0 {
 				fmt.Fprintln(out, "canary", n.Name)
+				b, e := r(n, nil, "status", "--json")
+				if e != nil {
+					return e
+				}
+				if json.Unmarshal(b, &before) != nil || before.Services == nil {
+					return errors.New("invalid canary baseline")
+				}
 			}
 			if _, e := r(n, nil, "--yes", "update-script"); e != nil {
 				return e
@@ -158,9 +166,12 @@ func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 		bad := false
 		for _, k := range []string{"nowhere", "xray", "snell", "realm", "caddy", "cloudflared"} {
 			s := st.Services[k]
+			if before.Services[k].State == "active" && s.State != "active" {
+				bad = true
+			}
 			if s.Installed {
 				switch s.State {
-				case "active", "running", "inactive", "unknown", "failed", "stopped":
+				case "active", "running", "inactive", "unknown", "unconfigured", "failed", "stopped":
 				default:
 					s.State = "unknown"
 				}
