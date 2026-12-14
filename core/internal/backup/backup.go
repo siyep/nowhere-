@@ -317,3 +317,23 @@ func inspectPayload(norm string, data []byte) error {
 	}
 	return nil
 }
+
+// XrayFragment reads a single node without extracting the archive to disk.
+func XrayFragment(path, tag string) ([]byte, error) {
+	f, err := openArchiveFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var data []byte
+	err = inspectArchive(f, func(_ *tar.Header, name string, b []byte) error {
+		if name == "etc/adam-xray/conf.d/10-in-"+tag+".json" {
+			data = b
+		}
+		return nil
+	})
+	if err != nil || data == nil {
+		return nil, fmt.Errorf("invalid backup or missing Xray node")
+	}
+	return data, nil
+}

@@ -3266,3 +3266,6 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 重定向	Redirect
 检测到 Cloudflare，请输入非 Cloudflare 域名（0 取消）：	Cloudflare detected. Enter a non-Cloudflare domain (0 to cancel):
 允许 Cloudflare 伪装域名（可能被滥用为公共中转）	Allow Cloudflare targets (risk of public relay abuse)
+导入单节点凭证（保留 UUID / 私钥 / 端口）	Import one node (keep UUID, private key and port)
+凭证 JSON 文件、node:标签 或 backup:备份路径（回车取消）：	Credential JSON file, node:TAG or backup:PATH (Enter to cancel):
+备份中的节点标签：	Node tag in backup:

@@ -184,7 +184,10 @@ func reconcileReality(n node, raw []byte) ([]byte, error) {
 			continue
 		}
 		names, _ := reality["serverNames"].([]any)
-		if len(names) != 1 || names[0] != sni {
+		if all := n.settings["N_SERVER_NAMES"]; all != "" {
+			reality["serverNames"] = strings.Split(all, ",")
+			changed = true
+		} else if len(names) != 1 || names[0] != sni {
 			reality["serverNames"] = []string{sni}
 			changed = true
 		}

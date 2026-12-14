@@ -135,6 +135,26 @@ func (x xrayCLI) run(action string, args []string) error {
 		return x.install(ctx, action, args)
 	case "add":
 		return x.add(ctx, args)
+	case "import":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			g := guide{x.out, x.ui, x.loc}
+			src, err := g.line("凭证 JSON 文件、node:标签 或 backup:备份路径（回车取消）：")
+			if err != nil || src == "" {
+				return err
+			}
+			args = []string{"--credentials", src}
+			if strings.HasPrefix(src, "backup:") {
+				tag, e := g.line("备份中的节点标签：")
+				if e != nil {
+					return e
+				}
+				args = append(args, "--source-tag", tag)
+			}
+		}
+		if len(args) == 0 {
+			return fmt.Errorf("use xray import --credentials FILE")
+		}
+		return x.add(ctx, args)
 	case "edit":
 		return x.edit(ctx, args)
 	case "delete", "del":
@@ -421,6 +441,7 @@ func (x xrayCLI) mldsaFlag(fs *flag.FlagSet, mode *string) {
 func (x xrayCLI) add(ctx context.Context, args []string) error {
 	var n xray.NodeOptions
 	fs := x.flags("add")
+	creds := credentialFlags(fs)
 	fs.BoolVar(&n.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &n.MLDSA)
 	x.fallbackFlags(fs, &n.Fallback)
@@ -454,6 +475,11 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	dns.flags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var importErr error
+	n.Credentials, importErr = creds()
+	if importErr != nil {
+		return importErr
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
@@ -574,6 +600,7 @@ func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) 
 func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	var edit xray.NodeEdit
 	fs := x.flags("edit")
+	creds := credentialFlags(fs)
 	fs.BoolVar(&edit.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &edit.MLDSA)
 	x.fallbackFlags(fs, &edit.Fallback)
@@ -594,6 +621,11 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var importErr error
+	edit.Credentials, importErr = creds()
+	if importErr != nil {
+		return importErr
 	}
 	positional = append(positional, fs.Args()...)
 	if len(positional) > 0 || *tag == "" {
@@ -620,6 +652,7 @@ func (x xrayCLI) menu() error {
 		{"set-host", "修改分享链接用的公网地址"}, {"uninstall", "卸载 Xray"},
 		{"cnblock", "大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关"},
 		{"fwd", "端口转发（dokodemo-door）"}, {"edit", "编辑 / 热轮换节点（换 SNI / 轮换 shortId / 换指纹 / 换端口）"},
+		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"},
 	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
