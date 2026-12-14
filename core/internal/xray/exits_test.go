@@ -2,6 +2,7 @@ package xray
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,32 @@ func TestExitRouting(t *testing.T) {
 	for _, ip := range []string{"127.0.0.1", "::1", "10.0.0.2", "host.invalid"} {
 		if _, e := (ExitServer{Protocol: "http", Address: ip, Port: 80}).outbound("test"); e == nil {
 			t.Fatal("unsafe upstream")
+		}
+	}
+}
+
+func TestExitDefaults(t *testing.T) {
+	if _, e := ReadExitServer([]byte("{}")); e == nil {
+		t.Fatal("empty profile accepted")
+	}
+	for _, domain := range []string{"example.org", "all"} {
+		base, _ := renderBase(nil, false, false, false)
+		cfg, e := routeExits(base, []Exit{{"test", []string{domain}, "closed", ExitServer{Protocol: "http", Address: "1.1.1.1", Port: 443}}})
+		var doc struct {
+			Routing struct {
+				Rules []struct{ OutboundTag string }
+			}
+		}
+		if e != nil || json.Unmarshal(cfg, &doc) != nil {
+			t.Fatal("render failed", e)
+		}
+		rules := doc.Routing.Rules
+		want := "direct"
+		if domain == "all" {
+			want = "exit-test:"
+		}
+		if rules[len(rules)-1].OutboundTag != want {
+			t.Fatal("wrong implicit default")
 		}
 	}
 }

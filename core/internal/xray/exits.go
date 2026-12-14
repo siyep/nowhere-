@@ -47,7 +47,7 @@ func ReadExitServer(data []byte) (ExitServer, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	var s ExitServer
-	if !json.Valid(data) || d.Decode(&s) != nil {
+	if !json.Valid(data) || d.Decode(&s) != nil || s.Protocol == "" {
 		return s, invalidExit
 	}
 	return s, nil
@@ -254,9 +254,11 @@ func routeExits(base []byte, xs []Exit) ([]byte, error) {
 			rules = append(rules, rule)
 		}
 	}
-	if last != nil {
-		rules = append(rules, last)
+	if last == nil {
+		// Explicit default avoids relying on Xray fragment merge order.
+		last = object{"type": "field", "network": "tcp,udp", "outboundTag": "direct"}
 	}
+	rules = append(rules, last)
 	if len(selectors) > 0 {
 		routing["balancers"] = balancers
 		doc["observatory"] = object{"subjectSelector": selectors, "probeURL": "https://www.gstatic.com/generate_204", "probeInterval": "1m"}
