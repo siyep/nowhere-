@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v9.2)
+# Adam VPS Manager (v9.3)
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.2](https://img.shields.io/badge/release-v9.2-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.2)
+[![Release v9.3](https://img.shields.io/badge/release-v9.3-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
 
 Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.6.1 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
@@ -17,7 +17,7 @@ Run `sudo adam uninstall-script` in a terminal or choose **11) Uninstall Adam**.
 
 ## Quick Start & Upgrade
 
-### Install v9.2
+### Install v9.3
 
 Run this command in Bash as `root`. The installer automatically detects your architecture and verifies the bootstrap download against its pinned SHA-256 checksum.
 
@@ -30,13 +30,13 @@ The bootstrap verifies the core's published SHA-256, native ELF header, and embe
 <details>
 <summary>Manual download by architecture</summary>
 
-Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.2](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.2)
+Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.3](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.2/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.2/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.2
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.3
 ```
 
 </details>
@@ -51,7 +51,7 @@ sudo adam menu
 
 ### Upgrade from v8.9 / v9.0
 
-On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.2 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
+On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.3 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
 
 The original v8.9 installer and checksum are available from the previous release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -73,7 +73,7 @@ The XanMod kernel is `x86_64` only and cannot be used in container-based virtual
 
 ---
 
-## What's New in v9.2
+## What's New in v9.3
 
 - **Snell v6 hardening**: latest-version discovery now re-probes from the release-notes result, covers `rc1` and cross-patch prereleases, accepts hyphenated tags, and distinguishes network failures from 404s, so the newest test/stable build is found reliably. ARMv7 now gets an explicit error (official v6 dropped `linux-armv7l`). Health checks compare versions via `version.txt` with a longer timeout.
 - **Snell update safety**: new `SNELL_AUTO_UPDATE_POLICY` (`all` / `stable-only` / `notify-only`), beta-channel auto-update defaults off in the wizard, and newer-major / prerelease upgrades surface as alerts instead of applying silently. `unsafe-raw` now defaults to a loopback listen address; public binds require explicit opt-in.
