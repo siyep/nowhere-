@@ -98,6 +98,15 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 		}
 		return p.Pin("")
 	case "rollback":
+		path := "/run/adam-maintain.lock"
+		if name == "xray" {
+			path = "/run/adam-xray-config.lock"
+		}
+		ctx, lease, e := lock.Hold(ctx, path)
+		if e != nil {
+			return e
+		}
+		defer lease.Close()
 		return p.Restore(*index, func() error {
 			switch name {
 			case "xray":
