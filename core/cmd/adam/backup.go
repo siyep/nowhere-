@@ -157,6 +157,7 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	root := os.Getenv("ADAM_ROOT_PREFIX")
 	var archive, newIP string
+	var network ports.RestoreNetwork
 	var validateOnly, customRoot bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -262,7 +263,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 			return 1
 		}
 		defer os.RemoveAll(dir)
-		work, e = migratedArchive(dir, work, newIP)
+		work, e = migratedArchive(dir, work, newIP, &network)
 		if e != nil {
 			fmt.Fprintln(stderr, e)
 			return 1
@@ -279,7 +280,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	}
 	var err error
 	if live {
-		err = restoreLive(work, archive, stdout, stderr, ui, opts, loc)
+		err = restoreLive(work, archive, stdout, stderr, ui, opts, loc, network)
 	} else {
 		err = backup.ExtractValidated(work, root)
 	}
@@ -293,7 +294,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	return 0
 }
 
-func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prompter, opts cliOpts, loc i18n.Localizer) error {
+func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prompter, opts cliOpts, loc i18n.Localizer, network ports.RestoreNetwork) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -307,19 +308,21 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	manager := maintenanceManager(executable, stdout, stderr, progress)
 	cancelled := errors.New("restore cancelled")
 	var members []string
-	var ssh []int
+	if opts.migrating || opts.remoteRestore {
+		network.SSH = ports.LiveSSHPorts(ctx)
+	}
+	guarded := false
 	protect := func() error {
 		if !opts.migrating && !opts.remoteRestore {
 			return nil
 		}
-		detected := ports.SSHPorts(ctx, "")
-		if err := protectRestore(ctx, work, detected); err != nil {
-			return err
+		if e := protectRestore(ctx, work, network); e != nil {
+			return e
 		}
-		ssh = detected
+		guarded = true
 		return nil
 	}
-	err = manager.Restore(ctx, work, func(names []string) error {
+	err = manager.RestoreOn(ctx, work, func(names []string) error {
 		members = names
 		if opts.remoteRestore || opts.migrating && opts.NonInteractive && opts.AssumeYes {
 			return protect()
@@ -341,11 +344,13 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 		default:
 			return cancelled
 		}
-	})
+	}, network)
 	if err == nil && (opts.remoteRestore || opts.migrating) {
-		err = provisionMissing(ctx, manager.Control, executable, members)
+		err = provisionMissing(ctx, manager.Control, executable, members, network)
 	}
-	err = recoverSSH(ctx, ssh, err)
+	if guarded {
+		err = recoverSSH(ctx, network, err)
+	}
 	switch {
 	case errors.Is(err, cancelled):
 		fmt.Fprintln(stdout, loc.T("已取消"))

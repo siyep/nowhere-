@@ -17,6 +17,12 @@ import (
 
 // SSHPorts gathers valid SSH listen ports from the session, configuration and sockets.
 func SSHPorts(ctx context.Context, root string) []int {
+	return sshPorts(ctx, root, false)
+}
+
+// LiveSSHPorts excludes stale configuration and inactive socket units.
+func LiveSSHPorts(ctx context.Context) []int { return sshPorts(ctx, "", true) }
+func sshPorts(ctx context.Context, root string, live bool) []int {
 	seen := make(map[int]bool)
 	add := func(raw string) {
 		if port := portNumber(raw); port != 0 {
@@ -32,28 +38,28 @@ func SSHPorts(ctx context.Context, root string) []int {
 		}
 	}
 
-	paths := configFiles(rooted(root, "/etc/ssh/sshd_config.d"), ".conf")
-	paths = append(paths, rooted(root, "/etc/ssh/sshd_config"))
-	for _, path := range paths {
-		if data, err := os.ReadFile(path); err == nil {
-			readPorts(string(data))
+	if !live {
+		paths := configFiles(rooted(root, "/etc/ssh/sshd_config.d"), ".conf")
+		paths = append(paths, rooted(root, "/etc/ssh/sshd_config"))
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err == nil {
+				readPorts(string(data))
+			}
 		}
 	}
-
 	if root == "" {
-		if conn := strings.Fields(os.Getenv("SSH_CONNECTION")); len(conn) == 4 {
-			add(conn[3])
-		}
 		ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 		defer cancel()
 		runner := execx.Runner{}
-		if out, err := runner.Output(ctx, "sshd", "-T"); err == nil {
-			readPorts(string(out))
+		if !live {
+			if out, err := runner.Output(ctx, "sshd", "-T"); err == nil {
+				readPorts(string(out))
+			}
 		}
 		if stat, err := os.Stat("/run/systemd/system"); err == nil && stat.IsDir() {
 			for _, name := range []string{"ssh.socket", "sshd.socket"} {
 				if runner.Run(ctx, "systemctl", "is-active", "--quiet", name) != nil &&
-					runner.Run(ctx, "systemctl", "is-enabled", "--quiet", name) != nil {
+					(live || runner.Run(ctx, "systemctl", "is-enabled", "--quiet", name) != nil) {
 					continue
 				}
 				if out, err := runner.Output(ctx, "systemctl", "show", "--property=Listen", "--value", name); err == nil {
@@ -63,14 +69,8 @@ func SSHPorts(ctx context.Context, root string) []int {
 				}
 			}
 		}
-		if out, err := runner.Output(ctx, "ss", "-H", "-tlnp"); err == nil {
-			for line := range strings.SplitSeq(string(out), "\n") {
-				fields := strings.Fields(line)
-				if len(fields) >= 6 && (strings.Contains(line, `"sshd"`) || strings.Contains(line, `"sshd-session"`)) {
-					add(endpointPort(fields[3]))
-				}
-			}
-		}
+		out, _ := runner.Output(ctx, "ss", "-H", "-tlnp")
+		readLiveSSH(os.Getenv("SSH_CONNECTION"), string(out), add)
 	}
 
 	ports := make([]int, 0, len(seen))
@@ -217,4 +217,16 @@ func StopManaged(ctx context.Context, ctl service.Controller, owner, executable 
 		}
 	}
 	return nil
+}
+
+func readLiveSSH(connInfo, listeners string, add func(string)) {
+	if conn := strings.Fields(connInfo); len(conn) == 4 {
+		add(conn[3])
+	}
+	for line := range strings.SplitSeq(listeners, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 6 && (strings.Contains(line, `"sshd"`) || strings.Contains(line, `"sshd-session"`) || strings.Contains(line, `"dropbear"`)) {
+			add(endpointPort(fields[3]))
+		}
+	}
 }

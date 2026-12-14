@@ -65,3 +65,25 @@ func TestSnellLocalOnlySkipsPublicFirewallSync(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreLiveSSHZone(t *testing.T) {
+	var ssh []int
+	readLiveSSH("203.0.113.1 40001 10.1.1.2 60000", `LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=1,fd=4))
+LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("httpd",pid=2,fd=4))`, func(s string) { ssh = append(ssh, portNumber(s)) })
+	if !slices.Equal(ssh, []int{60000, 22}) {
+		t.Fatal(ssh)
+	}
+	r := Collect(Paths{SSHPorts: ssh})
+	plan, e := r.zoneCommands("external")
+	if e != nil || len(plan) != 4 {
+		t.Fatal(plan, e)
+	}
+	for i, c := range plan {
+		if c[1] != "--zone=external" || slices.Contains(c, "--permanent") != (i%2 == 1) || slices.Contains(c, "--reload") {
+			t.Fatal(c)
+		}
+	}
+	if _, e = r.zoneCommands("no zone"); e == nil {
+		t.Fatal("invalid zone accepted")
+	}
+}

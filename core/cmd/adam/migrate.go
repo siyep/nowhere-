@@ -52,10 +52,18 @@ func localRoute(ip netip.Addr) (string, string) {
 	}
 	return "", ""
 }
-func migratedArchive(dir, work, ip string) (string, error) {
+func migrationIP(ip string) (netip.Addr, error) {
 	addr, e := netip.ParseAddr(ip)
-	if e != nil || !addr.IsGlobalUnicast() || addr.Zone() != "" {
-		return "", errors.New("invalid --new-ip")
+	addr = addr.Unmap()
+	if e != nil || !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.Zone() != "" {
+		return netip.Addr{}, errors.New("invalid --new-ip: public address required")
+	}
+	return addr, nil
+}
+func migratedArchive(dir, work, ip string, network *ports.RestoreNetwork) (string, error) {
+	addr, e := migrationIP(ip)
+	if e != nil {
+		return "", e
 	}
 	root := filepath.Join(dir, "state")
 	if e = os.Mkdir(root, 0700); e != nil {
@@ -69,6 +77,7 @@ func migratedArchive(dir, work, ip string) (string, error) {
 		return "", e
 	}
 	local, iface := localRoute(addr)
+	network.Interface = iface
 	if e = rebind(root, addr.String(), local, iface); e != nil {
 		return "", e
 	}
@@ -165,7 +174,7 @@ func rebind(root, ip, local, iface string) error {
 }
 
 // Backups contain configuration only. The installers select the destination architecture.
-func provisionMissing(ctx context.Context, ctl service.Controller, exe string, names []string) error {
+func provisionMissing(ctx context.Context, ctl service.Controller, exe string, names []string, network ports.RestoreNetwork) error {
 	err := installMissing("/", names, func(name, tag string) error {
 		var e error
 		switch name {
@@ -189,8 +198,7 @@ func provisionMissing(ctx context.Context, ctl service.Controller, exe string, n
 	if err != nil {
 		return err
 	}
-	reg := ports.Collect(ports.Discover(ctx, ""))
-	return errors.Join(reg.Reserve(), reg.SyncActiveFirewall(ctx))
+	return network.Sync(ctx)
 }
 
 // Derive the install plan solely from configuration members. No executable
@@ -355,7 +363,8 @@ func guardSSH(ctx context.Context, ssh []int, sync func(context.Context, ports.R
 	}
 	return sync(ctx, ports.Collect(ports.Paths{SSHPorts: ssh}))
 }
-func protectRestore(ctx context.Context, work string, ssh []int) error {
+func protectRestore(ctx context.Context, work string, network ports.RestoreNetwork) error {
+	ssh := network.SSH
 
 	dir, e := os.MkdirTemp("", "adam-bind-check-*")
 	if e != nil {
@@ -371,14 +380,14 @@ func protectRestore(ctx context.Context, work string, ssh []int) error {
 			return fmt.Errorf("restore would occupy SSH port %d", l.Port)
 		}
 	}
-	return guardSSH(ctx, ssh, syncSSH)
+	return guardSSH(ctx, ssh, network.Guard)
 }
-func syncSSH(ctx context.Context, r ports.Registry) error { return r.SyncActiveFirewall(ctx) }
-func recoverSSH(ctx context.Context, ssh []int, err error) error {
+func recoverSSH(ctx context.Context, network ports.RestoreNetwork, err error) error {
+	ssh := network.SSH
 	if err == nil || len(ssh) == 0 {
 		return err
 	}
 	fix, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	return errors.Join(err, guardSSH(fix, ssh, syncSSH))
+	return errors.Join(err, guardSSH(fix, ssh, network.Guard))
 }

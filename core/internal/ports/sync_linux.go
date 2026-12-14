@@ -35,6 +35,9 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 	if err != nil {
 		return err
 	}
+	return runFirewall(ctx, backend, commands)
+}
+func runFirewall(ctx context.Context, backend string, commands [][]string) error {
 	var allowed []ufwRule
 	if backend == "ufw" {
 		showCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -69,12 +72,29 @@ func (r Registry) SyncFirewall(ctx context.Context, backend string) error {
 // host that migrated from ufw to firewalld (or vice versa) does not get
 // rules written to the wrong backend.
 func (r Registry) SyncActiveFirewall(ctx context.Context) error {
+	return r.SyncOn(ctx, "")
+}
+
+func (r Registry) SyncOn(ctx context.Context, iface string) error {
 	var err error
 	ufw, firewalld := ActiveFirewallBackends(ctx)
 	if ufw {
 		err = errors.Join(err, r.SyncFirewall(ctx, "ufw"))
 	}
-	if firewalld {
+	if firewalld && iface != "" {
+		out, e := (execx.Runner{}).Output(ctx, "firewall-cmd", "--get-zone-of-interface="+iface)
+		if strings.TrimSpace(string(out)) == "no zone" {
+			out, e = (execx.Runner{}).Output(ctx, "firewall-cmd", "--get-default-zone")
+		}
+		if e != nil {
+			return errors.Join(err, fmt.Errorf("cannot determine firewall zone for %s: %w", iface, e))
+		}
+		commands, e := r.zoneCommands(strings.TrimSpace(string(out)))
+		if e != nil {
+			return errors.Join(err, e)
+		}
+		err = errors.Join(err, runFirewall(ctx, "firewalld", commands))
+	} else if firewalld {
 		err = errors.Join(err, r.SyncFirewall(ctx, "firewalld"))
 	}
 	return err
@@ -235,4 +255,41 @@ func ParseSpec(spec string) (int, string, error) {
 		return port, proto, nil
 	}
 	return 0, "", fmt.Errorf("invalid port specification %q; expected a port from 1-65535 and tcp or udp", spec)
+}
+
+// Apply runtime and persistent rules without reloading unrelated runtime state.
+func (r Registry) zoneCommands(zone string) ([][]string, error) {
+	if zone == "" || strings.ContainsAny(zone, " \t\r\n/") || strings.HasPrefix(zone, "-") {
+		return nil, errors.New("invalid firewalld zone")
+	}
+	plan, e := r.BuildSyncCommands("firewalld")
+	if e != nil {
+		return nil, e
+	}
+	var cmds [][]string
+	for _, cmd := range plan {
+		if cmd[1] == "--reload" {
+			continue
+		}
+		cmds = append(cmds, []string{"firewall-cmd", "--zone=" + zone, cmd[2]}, []string{"firewall-cmd", "--zone=" + zone, "--permanent", cmd[2]})
+	}
+	return cmds, nil
+}
+
+// RestoreNetwork keeps the destination's live SSH ports across repair and provisioning.
+type RestoreNetwork struct {
+	Interface string
+	SSH       []int
+}
+
+func (n RestoreNetwork) Sync(ctx context.Context) error {
+	paths := Discover(ctx, "")
+	if n.SSH != nil {
+		paths.SSHPorts = n.SSH
+	}
+	reg := Collect(paths)
+	return errors.Join(reg.Reserve(), reg.SyncOn(ctx, n.Interface))
+}
+func (n RestoreNetwork) Guard(ctx context.Context, r Registry) error {
+	return r.SyncOn(ctx, n.Interface)
 }

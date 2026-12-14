@@ -6,6 +6,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/config"
 	"github.com/siyep/nowhere-/core/internal/ports"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,7 @@ func TestMigrationArchive(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	out, e := migratedArchive(t.TempDir(), a, "203.0.113.10")
+	out, e := migratedArchive(t.TempDir(), a, "203.0.113.10", &ports.RestoreNetwork{})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -111,5 +112,32 @@ func TestMissingCoresUseDestinationInstallers(t *testing.T) {
 	got = nil
 	if e := installMissing(root, names, install); e != nil || strings.Join(got, ",") != "realm,snell,nowhere" {
 		t.Fatal(got, e)
+	}
+}
+func TestMigrationPublicAddress(t *testing.T) {
+	for _, ip := range []string{"10.1.2.3", "192.168.3.1", "172.20.1.1", "fd00::1", "::ffff:10.1.1.1", "::1", "127.0.0.1"} {
+		if _, err := migrationIP(ip); err == nil {
+			t.Fatal(ip)
+		}
+	}
+}
+func TestPrivateArchiveFailedWrite(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	stop := errors.New("write failed")
+	err := privateArchive(func(w io.Writer) error {
+		files, _ := filepath.Glob(dir + "/adam-check-*/*.tgz")
+		if len(files) != 1 {
+			t.Fatal(files)
+		}
+		for path, mode := range map[string]os.FileMode{files[0]: 0600, filepath.Dir(files[0]): 0700} {
+			if st, e := os.Stat(path); e != nil || st.Mode().Perm() != mode {
+				t.Fatal(path, st, e)
+			}
+		}
+		return stop
+	}, func(*os.File) error { t.Fatal("invalid archive consumed"); return nil })
+	if ls, e := os.ReadDir(dir); e != nil || len(ls) != 0 || !errors.Is(err, stop) {
+		t.Fatal(ls, e, err)
 	}
 }

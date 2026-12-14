@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,6 +214,11 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		}
 		return nil
 	case "restore", "download":
+		if op == "restore" && *ip != "" {
+			if _, e := migrationIP(*ip); e != nil {
+				return e
+			}
+		}
 		return privateArchive(func(w io.Writer) error { return s.Download(*obj, w) }, func(data *os.File) error {
 			if op == "download" {
 				f, e := os.OpenFile(*out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -233,9 +237,6 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 			}
 			cmd := []string{"--yes", "fleet", "unpack"}
 			if *ip != "" {
-				if _, e := netip.ParseAddr(*ip); e != nil {
-					return e
-				}
 				cmd = append(cmd, "--new-ip", *ip)
 			}
 			return fleet.Stream(ns[0], data, io.Discard, cmd...)
