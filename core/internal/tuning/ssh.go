@@ -1,16 +1,18 @@
 package tuning
 
 import (
+	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/binary"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
-	"github.com/siyep/nowhere-/core/internal/execx"
+	"golang.org/x/crypto/ssh"
 )
 
 type SSHKey struct {
@@ -19,89 +21,123 @@ type SSHKey struct {
 	Bits              int
 }
 
-func ParseSSHKey(ctx context.Context, line string) (SSHKey, error) {
-	bad := errors.New("invalid SSH public key")
-	line = strings.TrimSpace(line)
-	f := strings.Fields(line)
-	if len(f) < 2 || len(line) > 16384 || strings.ContainsAny(line, "\n\r\x00") {
-		return SSHKey{}, bad
+func parseLine(line string) (SSHKey, []string, error) {
+	bad := errors.New("invalid OpenSSH public key")
+	if len(line) > 16384 || !utf8.ValidString(line) {
+		return SSHKey{}, nil, bad
 	}
-	switch f[0] {
-	case "ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
+	line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+	if strings.ContainsAny(line, "\n\r\x00") {
+		return SSHKey{}, nil, bad
+	}
+	pub, comment, opts, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(rest) > 0 {
+		return SSHKey{}, nil, bad
+	}
+	switch pub.Type() {
+	case ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoRSA, ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256:
 	default:
-		return SSHKey{}, bad
+		return SSHKey{}, nil, bad
 	}
-	raw, e := base64.StdEncoding.Strict().DecodeString(f[1])
-	if e != nil || len(raw) <= 4+len(f[0]) || int(binary.BigEndian.Uint32(raw)) != len(f[0]) || string(raw[4:4+len(f[0])]) != f[0] {
-		return SSHKey{}, bad
+	if len(opts) == 0 && strings.Fields(line)[0] != pub.Type() {
+		return SSHKey{}, nil, bad
 	}
-	clean := f[0] + " " + base64.StdEncoding.EncodeToString(raw)
-	out, e := (execx.Runner{In: strings.NewReader(clean + "\n")}).Output(ctx, "ssh-keygen", "-l", "-E", "sha256", "-f", "-")
-	fields := strings.Fields(string(out))
-	if e != nil || len(fields) < 2 || !strings.HasPrefix(fields[1], "SHA256:") {
-		return SSHKey{}, bad
+	k := SSHKey{Fingerprint: ssh.FingerprintSHA256(pub), Line: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))}
+	if pub.Type() == ssh.KeyAlgoRSA {
+		k.Bits = pub.(ssh.CryptoPublicKey).CryptoPublicKey().(*rsa.PublicKey).N.BitLen()
+		if k.Bits < 2048 {
+			return SSHKey{}, nil, errors.New("RSA must be at least 2048 bits")
+		}
+		k.Weak = k.Bits < 3072
 	}
-	bits, _ := strconv.Atoi(fields[0])
-	if f[0] == "ssh-rsa" && bits < 1024 {
-		return SSHKey{}, bad
+	comment = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, comment))
+	if comment != "" {
+		k.Line += " " + comment
 	}
-	return SSHKey{clean, fields[1], f[0] == "ssh-rsa" && bits < 3072, bits}, nil
+	return k, opts, nil
 }
-
-func addKey(old []byte, key string) ([]byte, error) {
-	blob := strings.Fields(key)[1]
-	for line := range strings.SplitSeq(string(old), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
+func ParseSSHKey(_ context.Context, line string) (SSHKey, error) {
+	key, opts, e := parseLine(line)
+	if len(opts) > 0 {
+		return SSHKey{}, errors.New("authorized_keys options are not accepted for import")
+	}
+	return key, e
+}
+func addKey(old []byte, line string) ([]byte, error) {
+	k, err := ParseSSHKey(context.Background(), line)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for row := range strings.SplitSeq(string(old), "\n") {
+		prev, opts, e := parseLine(row)
+		if e != nil || prev.Fingerprint != k.Fingerprint {
 			continue
 		}
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0]+" "+fields[1] == key {
-			return old, nil
-		}
-		if slices.Contains(fields, blob) {
+		if len(opts) > 0 {
 			return nil, errors.New("existing key has restrictions; refusing to bypass them")
 		}
+		found = true
 	}
-	return []byte(strings.TrimRight(string(old), "\n") + "\n" + key + "\n"), nil
+	if found {
+		return old, nil
+	}
+	old = bytes.TrimRight(old, "\n")
+	if len(old) > 0 {
+		old = append(old, '\n')
+	}
+	return append(old, k.Line+"\n"...), nil
 }
 
 const authPolicy = "PubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitEmptyPasswords no\nPermitRootLogin prohibit-password\n"
 const sshMarker = "# Adam SSH policy"
 
+const sshEnd = "# End Adam SSH policy"
+
 func sshConfig(data []byte, port int, oldPorts []int, secure bool) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\nPort %d\n", sshMarker, port)
-	if secure {
-		b.WriteString(authPolicy)
-	} else if strings.HasPrefix(string(data), sshMarker+"\n") {
-		prev, _, _ := strings.Cut(string(data), "# End Adam SSH policy")
-		for line := range strings.SplitSeq(prev, "\n") {
-			if line != "" && line != sshMarker && !strings.HasPrefix(line, "Port ") {
-				b.WriteString(line + "\n")
-			}
-		}
-	}
-	if !secure {
+	b.WriteString(sshMarker + "\n")
+	if port != 0 {
+		fmt.Fprintf(&b, "Port %d\n", port)
 		for _, p := range oldPorts {
 			if p != port {
 				fmt.Fprintf(&b, "Port %d\n", p)
 			}
 		}
 	}
-	b.WriteString("# End Adam SSH policy\n")
+	if secure {
+		b.WriteString(authPolicy)
+	}
 	body := string(data)
 	if strings.HasPrefix(body, sshMarker+"\n") {
-		if _, rest, ok := strings.Cut(body, "# End Adam SSH policy\n"); ok {
+		if prev, rest, ok := strings.Cut(body, sshEnd+"\n"); ok {
+			for line := range strings.SplitSeq(prev, "\n") {
+				if line == "" || line == sshMarker {
+					continue
+				}
+				// Preserve an earlier independent choice without enabling an unrequested policy.
+				if strings.HasPrefix(line, "Port ") {
+					if port != 0 {
+						continue
+					}
+				} else if secure {
+					continue
+				}
+				b.WriteString(line + "\n")
+			}
 			body = rest
 		}
 	}
-	for line := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
-		f := strings.Fields(strings.ReplaceAll(line, "=", " "))
-		if len(f) > 0 && strings.EqualFold(f[0], "Port") {
-			line = "# Adam replaced: " + line
-		}
-		b.WriteString(line + "\n")
+	b.WriteString(sshEnd + "\n")
+	if port != 0 {
+		b.Write(commentPorts([]byte(body)))
+	} else {
+		b.WriteString(body)
 	}
 	return []byte(b.String())
 }
@@ -125,7 +161,12 @@ func checkSSH(raw string, port int, secure bool, key SSHKey) error {
 	if !secure {
 		return nil
 	}
-	if fields["permitemptypasswords"] != "no" || fields["passwordauthentication"] != "no" || fields["kbdinteractiveauthentication"] != "no" || fields["pubkeyauthentication"] != "yes" || !slices.Contains([]string{"without-password", "prohibit-password"}, fields["permitrootlogin"]) || !slices.Contains(strings.Fields(fields["authorizedkeysfile"]), ".ssh/authorized_keys") || !slices.Contains([]string{"", "any", "publickey"}, fields["authenticationmethods"]) {
+	if fields["kbdinteractiveauthentication"] == "" {
+		fields["kbdinteractiveauthentication"] = fields["challengeresponseauthentication"]
+	}
+	if fields["permitemptypasswords"] != "no" || fields["passwordauthentication"] != "no" || fields["kbdinteractiveauthentication"] != "no" || fields["pubkeyauthentication"] != "yes" || !slices.Contains([]string{"without-password", "prohibit-password"}, fields["permitrootlogin"]) || !slices.ContainsFunc(strings.Fields(fields["authorizedkeysfile"]), func(p string) bool {
+		return p == ".ssh/authorized_keys" || p == "%h/.ssh/authorized_keys" || p == sshAuth
+	}) || !slices.Contains([]string{"", "any", "publickey"}, fields["authenticationmethods"]) {
 		return errors.New("effective SSH policy would prevent key login or allow passwords")
 	}
 	if key.Line == "" {

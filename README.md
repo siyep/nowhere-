@@ -221,9 +221,20 @@ Private-network and China block rules precede exit rules. Domain rules require a
 
 ### SSH key login in Tuning
 
-`adam --non-interactive --yes tune ssh --port 2222 --key-file /root/admin.pub` accepts a public key file or stdin (`-`). The tuning menu accepts a pasted OpenSSH public key. Supported types include Ed25519, ECDSA P-256/384/521, RSA (warning below 3072 bits) and OpenSSH security keys supported by the host.
+**Keep the current session and recovery console open.** Allow the new TCP port in the cloud security group first. Run `adam tune ssh` for listeners, socket/service state, effective authentication, key fingerprints and firewall status (`--status` for a report only). Choose 1 to change the port, 2 to disable passwords using an existing root key, 3 for both, 4 to view/import keys or 5 to restore a backup. Use port 22 or 1024–65535. Password login changes only with `--disable-password`. Key import alone takes effect immediately.
 
-**Keep your session and recovery console open.** Allow the new port in the cloud firewall first. Adam backs up the configuration and root keys, opens active firewall backends, handles SELinux port labels (requires semanage), validates the SSH configuration and checks the new listener before disabling password and interactive authentication. The policy precedes Include/cloud-init settings. Conflicting effective settings and socket activation stop the operation. Failed changes roll back. Verify root key login from another terminal before closing the old session. A local SSH banner cannot verify cloud firewall rules or ownership of the private key.
+Paste an OpenSSH public key or use `--key-file PATH` or `--key-file -`. Accepted types are Ed25519, ECDSA P-256/384/521, security key Ed25519/ECDSA and RSA ≥2048. RSA below 3072 needs separate approval or `--allow-weak-key`. Restricted keys cannot be duplicated without their restrictions.
+
+```console
+adam --non-interactive --yes tune ssh --stage prepare --port 2222 --disable-password --key-file /root/admin.pub
+ssh -o PreferredAuthentications=publickey -p 2222 root@SERVER_IP
+adam tune ssh --stage commit --backup-dir /var/lib/adam/backups/ssh-TIMESTAMP-ID
+adam tune ssh --rollback --backup-dir /var/lib/adam/backups/ssh-TIMESTAMP-ID
+```
+
+Preparation keeps the old ports and authentication, validates sshd, opens the new port and migrates socket activation to the SSH service when changing ports. In another terminal, verify real key login before typing `CONFIRM` or running the commit command with the printed backup directory. **Even --yes cannot commit automatically.** An independent systemd timer or OpenRC watchdog rolls back after about 180 seconds. Use the rollback command for manual recovery. Backup manifests under `/var/lib/adam/backups/ssh-*/` include file hashes, modes, unit state and network changes.
+
+Commit verifies the final policy and listener. Add `--close-old-firewall-ports` at preparation to remove explicit old UFW/firewalld TCP port rules after verification. Review raw nftables/iptables deny policies first. SELinux port changes require semanage. Adam checks Include and Match rules, uses an early managed drop-in where applicable and refuses conflicting policies. Local banners cannot prove that the cloud network or your private key works.
 
 ### Optional REALITY server authentication
 

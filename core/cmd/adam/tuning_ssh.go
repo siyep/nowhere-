@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/tuning"
+	"golang.org/x/sys/unix"
 	"io"
 	"os"
 	"strconv"
@@ -172,17 +173,20 @@ func (t tuningCLI) ssh(ctx context.Context, args []string) error {
 }
 func (t tuningCLI) confirmSSH(deadline time.Time) bool {
 	fmt.Fprintln(t.out, t.loc.T("仅在新终端登录成功后输入 CONFIRM，其他输入回滚："))
-	answer := make(chan bool, 1)
-	go func() { v, e := t.ui.Line(""); answer <- e == nil && v == "CONFIRM" }()
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
 	defer fmt.Fprintln(t.out)
+	fd := []unix.PollFd{{Fd: int32(os.Stdin.Fd()), Events: unix.POLLIN}}
 	for time.Now().Before(deadline) {
 		fmt.Fprintf(t.out, "\r%s %3ds ", t.loc.T("自动回滚倒计时"), int(time.Until(deadline).Seconds()))
-		select {
-		case ok := <-answer:
-			return ok
-		case <-tick.C:
+		n, e := unix.Poll(fd, 1000)
+		if e == unix.EINTR {
+			continue
+		}
+		if e != nil {
+			return false
+		}
+		if n > 0 {
+			v, e := t.ui.Line("")
+			return e == nil && v == "CONFIRM" && time.Now().Before(deadline)
 		}
 	}
 	return false

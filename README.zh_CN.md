@@ -218,9 +218,20 @@ adam xray outbound remove --name home
 
 ### 调优中的 SSH 密钥登录
 
-`adam --non-interactive --yes tune ssh --port 2222 --key-file /root/admin.pub` 支持公钥文件或标准输入（`-`），菜单支持直接粘贴 OpenSSH 公钥。支持 Ed25519、ECDSA P-256/384/521、RSA（低于 3072 位会警告）和系统 OpenSSH 支持的安全密钥。
+**保留当前会话和救援控制台**，先在云安全组开放新 TCP 端口。运行 `adam tune ssh` 查看实际监听、socket/服务状态、生效认证、密钥指纹和防火墙（仅查看用 `--status`）。选择 1 只改端口，2 复用 root 公钥只禁密码，3 两者一起，4 查看或导入公钥，5 回滚备份。新端口限 22 或 1024–65535。CLI 只有指定 `--disable-password` 才禁密码。单独导入密钥立即生效。
 
-**保留当前会话和救援控制台**，先在云安全组开放新端口。Adam 备份配置与 root 公钥，放行活动防火墙，处理 SELinux 端口标签（需 semanage），校验 SSH 配置并验证新端口监听后再禁用密码与交互认证。策略置于 Include 和 cloud-init 设置之前。有效配置冲突或使用 socket 激活时会中止，变更失败自动回滚。请另开终端验证 root 密钥登录后再关闭旧会话。本地握手无法确认云安全组是否放行或私钥是否匹配。
+可粘贴 OpenSSH 公钥或用 `--key-file PATH`、`--key-file -`。支持 Ed25519、ECDSA P-256/384/521、安全密钥 Ed25519/ECDSA 和至少 2048 位 RSA。低于 3072 位的 RSA 须另行确认或指定 `--allow-weak-key`。已有受限密钥不能去掉限制重复导入。
+
+```console
+adam --non-interactive --yes tune ssh --stage prepare --port 2222 --disable-password --key-file /root/admin.pub
+ssh -o PreferredAuthentications=publickey -p 2222 root@SERVER_IP
+adam tune ssh --stage commit --backup-dir /var/lib/adam/backups/ssh-TIMESTAMP-ID
+adam tune ssh --rollback --backup-dir /var/lib/adam/backups/ssh-TIMESTAMP-ID
+```
+
+准备阶段保留原端口和认证，校验 sshd、放行新端口，改端口时将 socket 激活迁移到 SSH 服务。在另一终端实际验证密钥登录成功后，才可输入 `CONFIRM` 或使用打印出的备份目录执行 commit。**即使指定 --yes 也不会自动提交**。独立 systemd 定时器或 OpenRC 看门狗约 180 秒后自动回滚，也可手动执行 rollback。备份目录 `/var/lib/adam/backups/ssh-*/` 的清单记录文件摘要、权限、服务状态和网络变更。
+
+提交时校验最终策略和监听。准备阶段可选 `--close-old-firewall-ports`，验证通过后才删除 UFW/firewalld 的旧 TCP 端口显式放行规则。请先检查 nftables/iptables 拒绝策略。SELinux 改端口需要 semanage。Adam 检查 Include 与 Match，适用时前置托管 drop-in，冲突时拒绝继续。本机 banner 无法证明云网络放行或私钥匹配。
 
 ### REALITY 可选服务器认证
 

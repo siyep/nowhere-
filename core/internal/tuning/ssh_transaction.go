@@ -23,6 +23,7 @@ import (
 
 const (
 	sshBase    = "/var/lib/adam/backups"
+	sshDrop    = "/etc/ssh/sshd_config.d/00-adam-ssh.conf"
 	sshMain    = "/etc/ssh/sshd_config"
 	sshAuth    = "/root/.ssh/authorized_keys"
 	sshPending = sshBase + "/.ssh-pending"
@@ -45,17 +46,17 @@ type sshUnit struct {
 }
 type sshTxn struct {
 	SSHOptions
-	Old             []int
-	Service, Socket sshUnit
-	Files           []sshFile
-	Undo            [][]string
-	State, Client   string
-	Deadline        time.Time
-	SELinux         bool
-	HomeMode        os.FileMode
-	CreatedHome     bool
-	dir             string
-	m               Manager
+	Old                   []int
+	Service, Socket       sshUnit
+	Files                 []sshFile
+	Undo                  [][]string
+	State, Client         string
+	Deadline              time.Time
+	SELinux, Drop, Legacy bool
+	HomeMode              os.FileMode
+	CreatedHome           bool
+	dir                   string
+	m                     Manager
 }
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -140,7 +141,7 @@ func loadSSH(m Manager, dir string) (*sshTxn, error) {
 		return nil, e
 	}
 	s := &sshTxn{dir: dir, m: m}
-	if e = json.Unmarshal(b, s); e != nil || len(s.Files) == 0 || s.Files[0].Path != sshMain {
+	if e = json.Unmarshal(b, s); e != nil || len(s.Files) == 0 || s.Files[0].Path != sshMain && !(s.keyOnly() && s.Files[0].Path == sshAuth) {
 		return nil, errors.New("invalid SSH manifest")
 	}
 	return s, nil
@@ -234,7 +235,7 @@ func (s *sshTxn) finish(state string) error {
 			return e
 		}
 	}
-	if s.m.Control.Init == "systemd" {
+	if !s.keyOnly() && s.m.Control.Init == "systemd" {
 		// The persisted state also makes late watchdog deliveries harmless.
 		_ = s.run(context.Background(), "systemctl", "stop", s.timer()+".timer")
 	}
@@ -304,6 +305,15 @@ func (s *sshTxn) rollback() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
 	result := s.restoreFiles()
+	if s.keyOnly() {
+		if result == nil {
+			result = s.labels(ctx)
+		}
+		if result != nil {
+			return result
+		}
+		return s.finish("rolled-back")
+	}
 	for i := len(s.Undo) - 1; i >= 0; i-- {
 		if e := s.run(ctx, s.Undo[i]...); e != nil {
 			result = errors.Join(result, e)
@@ -378,6 +388,20 @@ func (s *sshTxn) probe(ctx context.Context, ps []int) error {
 	return nil
 }
 func (s *sshTxn) phase(ctx context.Context, final bool) error {
+	if final {
+		if e := s.probe(ctx, s.ports(false)); e != nil {
+			return e
+		}
+	}
+	if final && s.DisablePassword {
+		if e := safeDir(filepath.Dir(sshAuth), 0077); e != nil {
+			return e
+		}
+		st, e := os.Lstat(sshAuth)
+		if e != nil || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Sys().(*syscall.Stat_t).Uid != 0 || !slices.ContainsFunc(AuthorizedKeys(ctx), func(k SSHKey) bool { return k.Fingerprint == s.Key.Fingerprint }) {
+			return errors.New("authorized root key missing or unsafe")
+		}
+	}
 	if e := s.writeConfig(final); e != nil {
 		return e
 	}
@@ -420,6 +444,11 @@ func (s *sshTxn) phase(ctx context.Context, final bool) error {
 			if e := s.persistService(ctx); e != nil {
 				return e
 			}
+			if s.Socket.Name != "" {
+				if e := s.probe(ctx, ps); e != nil {
+					return e
+				}
+			}
 		}
 		if s.CloseOld && s.Port != 0 {
 			for _, p := range s.Old {
@@ -434,32 +463,37 @@ func (s *sshTxn) phase(ctx context.Context, final bool) error {
 	return nil
 }
 func (s *sshTxn) writeConfig(final bool) error {
-	f := s.Files[0]
-	b, e := s.original(f)
-	if e != nil {
-		return e
+	if s.Port == 0 && !final {
+		return nil
 	}
-	if s.Port != 0 {
-		for _, other := range s.Files[1:] {
-			if other.Path == sshAuth || strings.HasPrefix(other.Path, "/etc/systemd/") {
-				continue
+	target := s.Files[0].Path
+	if s.Drop {
+		target = sshDrop
+	}
+	for _, f := range s.Files {
+		if f.Path == sshAuth || strings.HasPrefix(f.Path, "/etc/systemd/") {
+			continue
+		}
+		b, e := s.original(f)
+		if e != nil {
+			return e
+		}
+		data := b
+		if f.Path == target {
+			data = sshConfig(b, s.Port, s.ports(final)[1:], final && s.DisablePassword)
+			if final && s.DisablePassword && s.Legacy {
+				data = []byte(strings.Replace(string(data), "KbdInteractiveAuthentication no", "ChallengeResponseAuthentication no", 1))
 			}
-			d, e := s.original(other)
-			if e != nil {
+		} else if s.Port != 0 {
+			data = commentPorts(b)
+		}
+		if string(data) != string(b) {
+			if e = config.WriteAtomic(f.Path, data, f.Mode); e != nil {
 				return e
 			}
-			clean := commentPorts(d)
-			if string(clean) != string(d) {
-				if e = config.WriteAtomic(other.Path, clean, other.Mode); e != nil {
-					return e
-				}
-			}
 		}
-		b = sshConfig(b, s.Port, s.ports(final)[1:], final && s.DisablePassword)
-	} else if final && s.DisablePassword {
-		b = []byte(authPolicy + string(b))
 	}
-	return config.WriteAtomic(f.Path, b, f.Mode)
+	return nil
 }
 func (s *sshTxn) installKey() error {
 	if s.Key.Line == "" {
@@ -487,44 +521,50 @@ func (m Manager) PrepareSSH(ctx context.Context, o SSHOptions) (string, time.Tim
 	e := s.prepare(ctx)
 	return s.dir, s.Deadline, e
 }
+func (s *sshTxn) keyOnly() bool { return s.Port == 0 && !s.DisablePassword }
 func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	lease, e := acquire(ctx)
 	if e != nil {
 		return e
 	}
 	defer lease.Close()
+	if s.DisablePassword && s.Key.Line == "" {
+		return errors.New("no usable root key")
+	}
 	if _, e = os.Lstat(sshPending); !os.IsNotExist(e) {
 		return errors.New("pending SSH change: commit or roll back first")
-	}
-	if e = s.detect(ctx); e != nil {
-		return e
-	}
-	if s.Port != 0 && !SSHPort(s.Port) {
-		return errors.New("expected port 22 or 1024..65535")
 	}
 	if e = safeDir("/root", 0022); e != nil {
 		return e
 	}
-	s.Old = s.listeners(ctx)
-	if len(s.Old) == 0 {
-		for _, p := range ports.SSHPorts(ctx, "") {
-			if s.probe(ctx, []int{p}) == nil {
-				s.Old = append(s.Old, p)
+	if !s.keyOnly() {
+		if e = s.detect(ctx); e != nil {
+			return e
+		}
+		if s.Port != 0 && !SSHPort(s.Port) {
+			return errors.New("expected port 22 or 1024..65535")
+		}
+		s.Old = s.listeners(ctx)
+		if len(s.Old) == 0 {
+			for _, p := range ports.SSHPorts(ctx, "") {
+				if s.probe(ctx, []int{p}) == nil {
+					s.Old = append(s.Old, p)
+				}
 			}
 		}
-	}
-	if len(s.Old) == 0 {
-		return errors.New("no SSH listener")
-	}
-	if fields := strings.Fields(os.Getenv("SSH_CONNECTION")); len(fields) == 4 && net.ParseIP(fields[0]) != nil {
-		s.Client = fields[0]
-	}
-	if s.Port != 0 && !slices.Contains(s.Old, s.Port) {
-		if owner, ok := ports.CollectListeners(ports.Discover(ctx, "")).CheckConflict(s.Port, "tcp", "ssh"); ok {
-			return fmt.Errorf("port in use: %s", owner)
+		if len(s.Old) == 0 {
+			return errors.New("no SSH listener")
 		}
-		if busy, err := ports.Listening(ctx, "", s.Port, "tcp"); busy || err != nil {
-			return errors.New("cannot reserve SSH port")
+		if fields := strings.Fields(os.Getenv("SSH_CONNECTION")); len(fields) == 4 && net.ParseIP(fields[0]) != nil {
+			s.Client = fields[0]
+		}
+		if s.Port != 0 && !slices.Contains(s.Old, s.Port) {
+			if owner, ok := ports.CollectListeners(ports.Discover(ctx, "")).CheckConflict(s.Port, "tcp", "ssh"); ok {
+				return fmt.Errorf("port in use: %s", owner)
+			}
+			if busy, err := ports.Listening(ctx, "", s.Port, "tcp"); busy || err != nil {
+				return errors.New("cannot reserve SSH port")
+			}
 		}
 	}
 	if e = os.MkdirAll(sshBase, 0700); e != nil {
@@ -537,17 +577,59 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	if e != nil {
 		return e
 	}
-	if e = s.collectIncludes(sshMain, 0); e != nil {
-		return e
-	}
-	if !s.Files[0].Exists {
-		return errors.New("missing sshd_config")
-	}
-	for _, pattern := range []string{"/etc/ssh/sshd_config.d/*.conf", "/etc/systemd/system/" + s.Socket.Name + ".d/*.conf"} {
-		paths, _ := filepath.Glob(pattern)
-		for _, p := range paths {
-			if e = s.snapshot(p); e != nil {
+	if !s.keyOnly() {
+		if s.Socket.Active {
+			if e = os.MkdirAll("/run/sshd", 0755); e != nil {
 				return e
+			}
+		}
+		if e = s.collectIncludes(sshMain, 0); e != nil {
+			return e
+		}
+		if !s.Files[0].Exists {
+			return errors.New("missing sshd_config")
+		}
+		if s.Socket.Name != "" {
+			pattern := "/etc/systemd/system/" + s.Socket.Name + ".d/*.conf"
+			paths, _ := filepath.Glob(pattern)
+			for _, p := range paths {
+				if e = s.snapshot(p); e != nil {
+					return e
+				}
+			}
+		}
+		raw, e := s.original(s.Files[0])
+		if e != nil {
+			return e
+		}
+		if firstInclude(raw) {
+			if st, e := os.Stat(filepath.Dir(sshDrop)); e == nil && st.IsDir() {
+				if e = safeDir(filepath.Dir(sshDrop), 0022); e != nil {
+					return e
+				}
+				s.Drop = true
+				if e = s.snapshot(sshDrop); e != nil {
+					return e
+				}
+				for _, f := range s.Files {
+					if filepath.Dir(f.Path) == filepath.Dir(sshDrop) && f.Path < sshDrop {
+						d, e := s.original(f)
+						if e != nil {
+							return e
+						}
+						if s.DisablePassword && authConflict(d) {
+							return fmt.Errorf("earlier SSH policy conflicts: %s", f.Path)
+						}
+					}
+				}
+			}
+		}
+		if s.DisablePassword {
+			if _, e = s.output(ctx, "sshd", "-T", "-o", "KbdInteractiveAuthentication=no"); e != nil {
+				if _, e = s.output(ctx, "sshd", "-T", "-o", "ChallengeResponseAuthentication=no"); e != nil {
+					return errors.New("sshd does not accept keyboard-interactive policy")
+				}
+				s.Legacy = true
 			}
 		}
 	}
@@ -574,7 +656,7 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	if e = s.preflight(ctx); e != nil {
 		return e
 	}
-	if s.Port == 0 && !s.DisablePassword {
+	if s.keyOnly() {
 		if s.Key.Line == "" {
 			return errors.New("missing SSH operation")
 		}
@@ -624,7 +706,12 @@ func (m Manager) FinishSSH(ctx context.Context, dir, action string) error {
 		if s.State != "prepared" {
 			return nil
 		}
-		time.Sleep(time.Until(s.Deadline))
+		for time.Now().Before(s.Deadline) {
+			time.Sleep(min(time.Second, time.Until(s.Deadline)))
+			if b, e := os.ReadFile(sshPending); e == nil && string(b) != s.dir || os.IsNotExist(e) {
+				return nil
+			}
+		}
 	}
 	lease, e := acquire(ctx)
 	if e != nil {

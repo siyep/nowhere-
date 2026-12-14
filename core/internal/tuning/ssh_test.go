@@ -1,6 +1,12 @@
 package tuning
 
 import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
+	"golang.org/x/crypto/ssh"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,5 +136,68 @@ func TestSSHPreflight(t *testing.T) {
 	}
 	if string(commentPorts([]byte("Port=22\n# Port 33\n"))) != "# Adam replaced: Port=22\n# Port 33\n" {
 		t.Fatal("include")
+	}
+}
+
+func TestSSHKeyBoundary(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := ssh.NewPublicKey(pub)
+	raw := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+	parsed, err := ParseSSHKey(t.Context(), raw+" demo\x1b\tcomment\n")
+	if err != nil || parsed.Line != raw+" democomment" || parsed.Fingerprint != ssh.FingerprintSHA256(key) {
+		t.Fatal("comment or fingerprint", err)
+	}
+	line, e := addKey(nil, parsed.Line)
+	if e != nil || string(line) != parsed.Line+"\n" {
+		t.Fatal("leading newline")
+	}
+	restricted := "restrict " + raw + " limited\n"
+	if _, e = addKey([]byte(restricted), parsed.Line); e == nil {
+		t.Fatal("restricted key bypass")
+	}
+	signer, _ := ssh.NewSignerFromKey(priv)
+	cert := ssh.Certificate{Key: key, CertType: ssh.UserCert}
+	if err := cert.SignCert(rand.Reader, signer); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{raw + "\x00", raw + "\n\n", restricted, raw + strings.Repeat(" ", 16384), string(ssh.MarshalAuthorizedKey(&cert)), strings.Replace(raw, "ssh-ed25519", "ssh-rsa", 1)} {
+		if _, e = ParseSSHKey(t.Context(), bad); e == nil {
+			t.Fatal("invalid key accepted")
+		}
+	}
+	for _, bits := range []int{1024, 2048, 3071, 3072} {
+		n := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+		n.Add(n, big.NewInt(1))
+		r, _ := ssh.NewPublicKey(&rsa.PublicKey{N: n, E: 65537})
+		k, e := ParseSSHKey(t.Context(), string(ssh.MarshalAuthorizedKey(r)))
+		if (e != nil) != (bits < 2048) || k.Weak != (bits >= 2048 && bits < 3072) {
+			t.Fatal(bits, e)
+		}
+	}
+}
+func TestSSHPolicyRerun(t *testing.T) {
+	if !firstInclude([]byte("# comment\n Include /etc/ssh/sshd_config.d/*.conf\n")) || firstInclude([]byte("Port 22\nInclude /etc/ssh/sshd_config.d/*.conf")) || !authConflict([]byte("PasswordAuthentication yes")) {
+		t.Fatal("drop-in precedence")
+	}
+	for _, secure := range []bool{true, false} {
+		data := sshConfig(nil, 2222, nil, secure)
+		if !bytes.Equal(data, sshConfig(data, 2222, nil, secure)) || strings.Contains(string(data), "ChallengeResponse") || strings.Contains(string(data), "PasswordAuthentication no") != secure {
+			t.Fatal("marker")
+		}
+	}
+	raw := "port 2222\npermitemptypasswords no\npasswordauthentication no\nkbdinteractiveauthentication no\npubkeyauthentication yes\npermitrootlogin prohibit-password\nauthorizedkeysfile .ssh/authorized_keys\n"
+	k := SSHKey{Line: "ssh-ed25519 fixture"}
+	for _, value := range []string{"", "any", "publickey"} {
+		if checkSSH(raw+"authenticationmethods "+value, 2222, true, k) != nil {
+			t.Fatal(value)
+		}
+	}
+	for _, value := range []string{"forcecommand /bin/false", "denyusers root", "allowgroups staff", "permitemptypasswords yes", "authenticationmethods publickey,password", "passwordauthentication yes", "authorizedkeysfile none"} {
+		if checkSSH(raw+value, 2222, true, k) == nil {
+			t.Fatal(value)
+		}
 	}
 }

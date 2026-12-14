@@ -162,10 +162,10 @@ func (m Manager) SSHStatus(ctx context.Context, tr func(string) string) string {
 	ps, actual := sshPorts(raw), s.listeners(ctx)
 	ufw, fw := ports.ActiveFirewallBackends(ctx)
 	mode, _ := s.output(ctx, "getenforce")
+	var b strings.Builder
 	if s.rawFirewall(ctx) {
 		fmt.Fprintln(&b, "nftables / iptables: DROP or REJECT")
 	}
-	var b strings.Builder
 	fmt.Fprintf(&b, "%s %s active=%t enabled=%t %s active=%t enabled=%t\n", m.Control.Init, s.Service.Name, s.Service.Active, s.Service.Enabled, s.Socket.Name, s.Socket.Active, s.Socket.Enabled)
 	fmt.Fprintf(&b, "ss: %v   sshd -T: %v   ufw=%t firewalld=%t SELinux=%s\n", actual, ps, ufw, fw, mode)
 	if err != nil || len(actual) == 0 || !slices.Equal(ps, actual) {
@@ -181,7 +181,15 @@ func (m Manager) SSHStatus(ctx context.Context, tr func(string) string) string {
 			fmt.Fprintln(&b, line)
 		}
 	}
-	for _, k := range AuthorizedKeys(ctx) {
+	data, _ := os.ReadFile(sshAuth)
+	for row := range strings.SplitSeq(string(data), "\n") {
+		k, opts, e := parseLine(row)
+		if e != nil {
+			continue
+		}
+		if len(opts) > 0 {
+			fmt.Fprint(&b, "[restricted] ")
+		}
 		f := strings.Fields(k.Line)
 		fmt.Fprintln(&b, f[0], k.Fingerprint, strings.Join(f[2:], " "))
 	}
@@ -209,4 +217,43 @@ func (m Manager) LoginPort(dir string) int {
 		return 0
 	}
 	return s.ports(true)[0]
+}
+
+func firstInclude(raw []byte) bool {
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		text, _, _ := strings.Cut(line, "#")
+		f := strings.Fields(strings.ReplaceAll(text, "=", " "))
+		if len(f) == 0 {
+			continue
+		}
+		if len(f) < 2 || !strings.EqualFold(f[0], "Include") {
+			return false
+		}
+		p := strings.Trim(f[1], "\"'")
+		return p == "sshd_config.d/*.conf" || p == "/etc/ssh/sshd_config.d/*.conf"
+	}
+	return false
+}
+func authConflict(raw []byte) bool {
+	for line := range strings.SplitSeq(strings.ToLower(string(raw)), "\n") {
+		f := strings.Fields(strings.ReplaceAll(line, "=", " "))
+		if len(f) < 2 {
+			continue
+		}
+		switch f[0] {
+		case "passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitemptypasswords":
+			if f[1] != "no" {
+				return true
+			}
+		case "pubkeyauthentication":
+			if f[1] != "yes" {
+				return true
+			}
+		case "permitrootlogin":
+			if f[1] != "prohibit-password" && f[1] != "without-password" {
+				return true
+			}
+		}
+	}
+	return false
 }
