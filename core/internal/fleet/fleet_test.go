@@ -289,3 +289,49 @@ func TestArchiveBoundsAndCleanup(t *testing.T) {
 		t.Fatal("staging residue")
 	}
 }
+
+func TestPerFormatChains(t *testing.T) {
+	used := labelSet{}
+	if used.claim(" a b ", 1) != "a_b-1" || used.claim("A_b", 1) != "A_b-1-2" {
+		t.Fatal(used)
+	}
+	ns := sample()
+	leaf := ns[1]
+	leaf.Name = "leaf"
+	leaf.Via = "exit"
+	ns = Nodes{leaf, ns[1], ns[0]}
+	dir := t.TempDir() + "/profiles"
+	var warnings []string
+	err := ns.ExportWithWarnings(dir, func(n Node, _ []byte, args ...string) ([]byte, error) {
+		switch args[2] {
+		case "surge":
+			return []byte("A = snell, x.org, 80, psk=secret, version=6\nB = snell, x.org, 81, psk=other, version=5\n"), nil
+		case "mihomo":
+			if n.Name == "exit" {
+				return []byte("[]"), nil
+			}
+			return []byte("- name: origin\n  type: vless\n"), nil
+		default:
+			return []byte(`[{"type":"vless","tag":"origin"}]`), nil
+		}
+	}, func(f, n string) { warnings = append(warnings, f+"/"+n) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		b, e := os.ReadFile(dir + "/" + name)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return string(b)
+	}
+	if b := read("mihomo.yaml"); strings.Contains(b, "leaf") || strings.Contains(b, "exit") || !strings.Contains(strings.Join(warnings, ","), "mihomo/leaf") {
+		t.Fatal(b, warnings)
+	}
+	if b := read("sing-box.json"); !strings.Contains(b, `"detour": "exit-1"`) || !strings.Contains(b, `"detour": "edge-1"`) {
+		t.Fatal(b)
+	}
+	if b := read("egern.yaml"); strings.Contains(b, "edge-2") || !strings.Contains(b, "edge-1") || strings.Contains(b, "leaf") {
+		t.Fatal(b)
+	}
+}

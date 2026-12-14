@@ -70,6 +70,25 @@ func (ns Nodes) ExportWithWarnings(dest string, r Remote, warn func(string, stri
 	}
 	return os.Rename(tmp, dest)
 }
+
+type labelSet map[string]bool
+
+func (used labelSet) claim(alias string, index int) string {
+	alias = strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' {
+			return c
+		}
+		return '_'
+	}, strings.TrimSpace(alias))
+	base := fmt.Sprintf("%s-%d", alias, index)
+	name := base
+	for n := 2; used[strings.ToLower(name)]; n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	used[strings.ToLower(name)] = true
+	return name
+}
+
 func (ns Nodes) render(dir, format string, groups map[string][]row, warn func(string, string)) error {
 	proxies, egern := []row{}, []row{}
 	var names, enames []string
@@ -77,23 +96,25 @@ func (ns Nodes) render(dir, format string, groups map[string][]row, warn func(st
 	surge.WriteString("[Proxy]\n")
 	// Resolve the entire graph before emitting references. Inventory order is arbitrary.
 	labels := map[string][]string{}
+	used, native := labelSet{}, labelSet{}
+nextNode:
 	for _, n := range ns {
+		for hop := n.Via; hop != ""; hop = ns[ns.Find(hop)].Via {
+			if len(groups[hop]) == 0 {
+				warn(format, n.Name)
+				continue nextNode
+			}
+		}
 		for i := range groups[n.Name] {
-			labels[n.Name] = append(labels[n.Name], fmt.Sprintf("%s-%d", n.Name, i+1))
+			labels[n.Name] = append(labels[n.Name], used.claim(n.Name, i+1))
 		}
 	}
 	for _, n := range ns {
-		via := ""
-		for hop := n.Via; hop != ""; hop = ns[ns.Find(hop)].Via {
-			if len(labels[hop]) == 0 {
-				warn(format, n.Name)
-				delete(labels, n.Name)
-				break
-			}
-		}
 		if len(labels[n.Name]) == 0 {
 			continue
 		}
+		via := ""
+		compatible := 0
 		if n.Via != "" {
 			via = labels[n.Via][0]
 			if format == "surge" {
@@ -113,7 +134,12 @@ func (ns Nodes) render(dir, format string, groups map[string][]row, warn func(st
 				fmt.Fprintf(&surge, "%s = %s", name, line)
 				if via != "" {
 					fmt.Fprintf(&surge, ", underlying-proxy=%s", via)
-				} else if proxy := egernProxy(name, v); proxy != nil {
+				} else if proxy := egernProxy("", v); proxy != nil {
+					compatible++
+					name := native.claim(n.Name, compatible)
+					for _, body := range proxy {
+						body.(row)["name"] = name
+					}
 					egern = append(egern, proxy)
 					enames = append(enames, name)
 				}
