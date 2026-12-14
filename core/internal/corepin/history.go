@@ -136,12 +136,20 @@ func copyTree(src, dst string) error {
 	return os.Chmod(dst, st.Mode().Perm())
 }
 func (p Layout) List() []string {
-	dirs, _ := filepath.Glob(p.Root + "/g-*")
+	entries, _ := os.ReadDir(p.Root)
+	var dirs []string
+	for _, entry := range entries {
+		n, ok := strings.CutPrefix(entry.Name(), "g-")
+		if ok && entry.IsDir() && n != "" && strings.Trim(n, "0123456789") == "" {
+			dirs = append(dirs, filepath.Join(p.Root, entry.Name()))
+		}
+	}
 	slices.Sort(dirs)
 	slices.Reverse(dirs)
 	return dirs
 }
-func (p Layout) snapshot() (string, error) {
+func (p Layout) snapshot() (string, error) { return p.capture("g-") }
+func (p Layout) capture(prefix string) (string, error) {
 	if e := os.MkdirAll(p.Root, 0700); e != nil {
 		return "", e
 	}
@@ -161,7 +169,7 @@ func (p Layout) snapshot() (string, error) {
 	if e = config.WriteAtomic(tmp+"/pin", []byte(p.Tag()), 0600); e != nil {
 		return "", e
 	}
-	dst := fmt.Sprintf("%s/g-%d", p.Root, time.Now().UnixNano())
+	dst := fmt.Sprintf("%s/%s%d", p.Root, prefix, time.Now().UnixNano())
 	return dst, os.Rename(tmp, dst)
 }
 func (p Layout) prune() error {
@@ -230,13 +238,16 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 		}
 		changes = append(changes, item)
 	}
-	prior, e := p.snapshot()
+	prior, e := p.capture(".restore-staging-")
 	if e != nil {
 		return e
 	}
 	original := p.Tag()
 	if e = stop(); e != nil {
-		return errors.Join(e, repair(), os.RemoveAll(prior))
+		if err := repair(); err != nil {
+			return errors.Join(e, err)
+		}
+		return errors.Join(e, os.RemoveAll(prior))
 	}
 	done := 0
 	for _, item := range changes {
@@ -254,17 +265,21 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 		}
 	}
 	if e == nil {
+		// Only publish the previous state after the restored service passed health.
+		if err := os.Rename(prior, fmt.Sprintf("%s/g-%d", p.Root, time.Now().UnixNano())); err != nil {
+			return err
+		}
 		return errors.Join(os.RemoveAll(dir), p.prune())
 	}
 	var recovery error
 	for i := done - 1; i >= 0; i-- {
 		recovery = errors.Join(recovery, changes[i].apply(true))
 	}
-	recovery = errors.Join(recovery, p.Pin(original))
+	recovery = errors.Join(recovery, p.Pin(original), repair())
 	if recovery == nil {
 		recovery = os.RemoveAll(prior)
 	}
-	return errors.Join(e, recovery, repair())
+	return errors.Join(e, recovery)
 }
 
 type policyKey struct{}

@@ -175,3 +175,30 @@ func TestNetworkNamespaceChild(t *testing.T) {
 	time.Sleep(5 * time.Second)
 }
 func mustWD() string { d, _ := os.Getwd(); return d }
+func TestRestoreStagingNeverEntersHistory(t *testing.T) {
+	d := t.TempDir()
+	p := Layout{d + "/bin", d + "/etc", d + "/history"}
+	os.Mkdir(p.Dir, 0700)
+	os.WriteFile(p.Bin, []byte("old"), 0700)
+	for range 2 {
+		if _, e := p.snapshot(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	before := p.List()
+	for _, name := range []string{".restore-staging", ".restore-staging-123", ".stage-xxx", "g-garbage"} {
+		os.Mkdir(filepath.Join(p.Root, name), 0700)
+	}
+	if e := p.prune(); e != nil || !slices.Equal(before, p.List()) {
+		t.Fatal(e, p.List())
+	}
+	if e := p.Restore(1, func() error { return nil }, func() error {
+		staged, _ := filepath.Glob(p.Root + "/.restore-staging-*")
+		if len(staged) != 2 || !slices.Equal(before, p.List()) {
+			t.Fatal("staging published before health check")
+		}
+		return nil
+	}); e != nil || len(p.List()) != 2 {
+		t.Fatal(e)
+	}
+}
