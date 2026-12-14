@@ -3282,3 +3282,11 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 上游故障策略	Upstream failure policy
 断开连接（默认）	Fail closed (default)
 直连（暴露本机出口 IP）	Direct (exposes the server IP)
+更改 SSH 端口并禁密码（root 公钥登录）	Change SSH port and disable passwords (root public key)
+警告：仅为 root 导入公钥并禁用密码。请先开放云安全组新端口，保留当前会话与控制台，另开窗口验证密钥登录。	Lockout risk! Imports a root key and disables passwords. Open the new port in your cloud firewall first. Keep this session and console available and verify key login in a second window.
+新的 SSH 端口（1–65535）	New SSH port (1–65535)
+粘贴一行 OpenSSH 公钥（不要粘贴私钥）：	Paste one OpenSSH public key (never paste a private key):
+公钥指纹	Public key fingerprint
+警告：RSA 少于 3072 位，建议改用 Ed25519。	Warning: RSA key shorter than 3072 bits. Consider Ed25519.
+更改 SSH 端口并仅允许密钥登录？	Change SSH port and require key login?
+SSH 备份目录	SSH backup directory
