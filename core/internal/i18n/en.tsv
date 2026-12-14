@@ -3269,3 +3269,16 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 导入单节点凭证（保留 UUID / 私钥 / 端口）	Import one node (keep UUID, private key and port)
 凭证 JSON 文件、node:标签 或 backup:备份路径（回车取消）：	Credential JSON file, node:TAG or backup:PATH (Enter to cancel):
 备份中的节点标签：	Node tag in backup:
+出站路由（默认失败断开，直连回退会暴露本机 IP）	Outbound routing (fail closed by default, direct fallback exposes the server IP)
+列出出站	List exits
+添加出站	Add exit
+修改出站	Edit exit
+删除出站	Remove exit
+检查出口 IP 与连通性	Check exit IP and connectivity
+出站名称	Exit name
+删除规则后流量可能改为直连，确认继续？	Removing the rule may send traffic directly. Continue?
+上游 JSON 文件路径（SOCKS / HTTP / WireGuard / VLESS）	Upstream JSON path (SOCKS / HTTP / WireGuard / VLESS)
+分流域名（逗号分隔）、geosite:场景 或 all	Comma-separated domains, geosite:category or all
+上游故障策略	Upstream failure policy
+断开连接（默认）	Fail closed (default)
+直连（暴露本机出口 IP）	Direct (exposes the server IP)

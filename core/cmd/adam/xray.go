@@ -124,7 +124,7 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return xray.Health(ctx, x.control)
 	case "help", "--help", "-h":
-		fmt.Fprintln(x.out, "adam xray install|update|add|edit|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
+		fmt.Fprintln(x.out, "adam xray install|update|add|import|edit|outbound|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
 		return nil
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
@@ -135,6 +135,8 @@ func (x xrayCLI) run(action string, args []string) error {
 		return x.install(ctx, action, args)
 	case "add":
 		return x.add(ctx, args)
+	case "outbound":
+		return x.exits(ctx, args)
 	case "import":
 		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
 			g := guide{x.out, x.ui, x.loc}
@@ -652,7 +654,7 @@ func (x xrayCLI) menu() error {
 		{"set-host", "修改分享链接用的公网地址"}, {"uninstall", "卸载 Xray"},
 		{"cnblock", "大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关"},
 		{"fwd", "端口转发（dokodemo-door）"}, {"edit", "编辑 / 热轮换节点（换 SNI / 轮换 shortId / 换指纹 / 换端口）"},
-		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"},
+		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"}, {"outbound", "出站路由（默认失败断开，直连回退会暴露本机 IP）"},
 	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)

@@ -51,6 +51,7 @@ type ServicesReport struct {
 
 // Report never serializes service configuration, node names or file paths.
 type Report struct {
+	ExitIPs         []string                 `json:"exit_ips,omitempty"`
 	Reality         []xray.DestinationReport `json:"reality,omitempty"`
 	Realm           []realm.Backend          `json:"realm_backends,omitempty"`
 	SchemaVersion   int                      `json:"schema_version"`
@@ -320,5 +321,9 @@ func (r *Report) CheckNetwork(nearby bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	r.Reality = xray.Destinations(ctx, nearby)
+	exits, _ := xray.Exits()
+	for _, v := range exits {
+		r.ExitIPs = append(r.ExitIPs, xray.ProbeExit(ctx, v))
+	}
 	_ = realm.CheckBackends(ctx, io.Discard, func(b realm.Backend) { r.Realm = append(r.Realm, b) })
 }

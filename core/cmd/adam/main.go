@@ -204,6 +204,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		} else {
 			printDoctorText(stdout, rep, loc)
 		}
+		for i, ip := range rep.ExitIPs {
+			fmt.Fprintf(stdout, "Xray #%d IP=%s\n", i+1, ip)
+		}
 		for _, d := range rep.Reality {
 			fmt.Fprintf(stdout, "REALITY :%d TLS1.3=%t H2=%t %s=%t HTTP=%d %s=%t %dms alt=%t\n", d.Port, d.TLS13, d.H2, loc.T("证书有效"), d.Valid, d.HTTP, loc.T("重定向"), d.Redirect, d.Millis, d.Alternate)
 		}

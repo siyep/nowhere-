@@ -64,6 +64,18 @@ func contractXrayCli(t *testing.T, args []string) {
 	checkMLDSA("vision", false)
 	checkMLDSA("real", true)
 	verifyFallback(f, run, adam, xr)
+	profile := tmp + "/exit.json"
+	f.write(profile, `{"protocol":"socks","address":"1.1.1.1","port":1080,"user":"demo","password":"secret-test"}`)
+	f.success(run("outbound", "add", "--name", "demo", "--domains", "example.org", "--file", profile))
+	equal(f, f.mode(xr+"/exits.json"), "600")
+	equal(f, f.mode(xr+"/conf.d/01-exits.json"), "600")
+	listing := run("outbound", "list")
+	f.success(listing)
+	f.require(strings.Contains(listing.stdout, "closed") && !strings.Contains(listing.stdout, "secret-test"), "exit status leaked")
+	f.success(run("outbound", "edit", "--name", "demo", "--domains", "all"))
+	f.success(run("repair"))
+	f.success(run("outbound", "remove", "--name", "demo"))
+	f.checkFile(xr+"/conf.d/01-exits.json", "-e", false)
 	source := xr + "/conf.d/10-in-vision.json"
 	f.success(run("import", "--credentials", source, "--tag", "clone", "--port", "20480"))
 	clone := run("links", "clone")
