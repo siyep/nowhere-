@@ -31,6 +31,11 @@ jobs:
       - name: Run unit and race tests
         run: go -C core test -race ./...
 
+      - name: Verify real network namespace isolation for daemon probes
+        run: |
+          go -C core test -c -o "$RUNNER_TEMP/corepin.test" ./internal/corepin
+          sudo unshare --net -- env ADAM_NAMESPACE_TEST=1 "$RUNNER_TEMP/corepin.test" -test.v -test.run '^TestRealNetworkNamespace$'
+
       - name: Build static Linux binaries for amd64, arm64, 386 and ARMv7
         run: go -C core run ./cmd/repotool build "${{ runner.temp }}/adam-build"
 

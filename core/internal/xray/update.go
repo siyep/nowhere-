@@ -172,11 +172,6 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		return "", err
 	}
 	inUse := len(nodes)+len(forwards) > 0
-	if inUse {
-		if err := validateConfig(ctx, ctl, candidate, work); err != nil {
-			return "", err
-		}
-	}
 	if e := corepin.Before(ctx, "xray", candidate); e != nil {
 		return "", e
 	}

@@ -3,8 +3,10 @@ package corepin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -112,3 +114,64 @@ func TestWholeDirectoryRecovery(t *testing.T) {
 		t.Fatal("asset location")
 	}
 }
+
+func TestXrayPreflight(t *testing.T) {
+	d := t.TempDir()
+	p := Layout{d + "/xray", d + "/etc", d + "/history"}
+	os.MkdirAll(p.Dir+"/conf.d", 0700)
+	os.WriteFile(p.Bin, []byte("live"), 0700)
+	for _, mode := range []string{"config.json", "conf.d/00-base.json"} {
+		f := p.Dir + "/" + mode
+		if e := os.WriteFile(f, []byte("{"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		candidate := os.Getenv("ADAM_TEST_XRAY")
+		if candidate == "" {
+			candidate = "/bin/false"
+		}
+		if e := p.before(Strict(context.Background(), strings.Repeat("0", 64)), "xray", candidate); e == nil || !strings.Contains(e.Error(), "SHA-256") {
+			t.Fatal(e)
+		}
+		if e := p.before(context.Background(), "xray", candidate); e == nil || !strings.Contains(e.Error(), "configuration validation failed") || len(p.List()) != 0 {
+			t.Fatal(e, p.List())
+		}
+		os.WriteFile(f, []byte("{}"), 0600)
+	}
+	candidate := os.Getenv("ADAM_TEST_XRAY")
+	if candidate == "" {
+		candidate = "/bin/true"
+	}
+	if e := p.before(context.Background(), "xray", candidate); e != nil || len(p.List()) != 1 {
+		t.Fatal(e)
+	}
+}
+
+// CI runs this test binary under sudo unshare --net. The smoke child must
+// get its own, different network namespace before it can start serving.
+func TestRealNetworkNamespace(t *testing.T) {
+	if os.Getenv("ADAM_NAMESPACE_TEST") != "1" {
+		t.Skip("requires CAP_SYS_ADMIN")
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = smoke(context.Background(), exe, "-test.run=^TestNetworkNamespaceChild$"); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestNetworkNamespaceChild(t *testing.T) {
+	if os.Getenv("PATH") != "/usr/sbin:/usr/bin:/sbin:/bin" || !strings.HasPrefix(filepath.Base(mustWD()), "adam-probe-") {
+		t.Skip("smoke subprocess only")
+	}
+	child, e := os.Stat("/proc/self/ns/net")
+	if e != nil {
+		t.Fatal(e)
+	}
+	parent, e := os.Stat(fmt.Sprintf("/proc/%d/ns/net", os.Getppid()))
+	if e != nil || os.SameFile(child, parent) {
+		t.Fatal("namespace not isolated", e)
+	}
+	time.Sleep(5 * time.Second)
+}
+func mustWD() string { d, _ := os.Getwd(); return d }

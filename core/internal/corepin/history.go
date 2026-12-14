@@ -329,6 +329,11 @@ func (p Layout) before(ctx context.Context, name, candidate string) error {
 		return e
 	}
 	info, e := os.Lstat(p.Bin)
+	if name == "xray" {
+		if err := p.smokeXray(ctx, candidate, e == nil); err != nil {
+			return err
+		}
+	}
 	if os.IsNotExist(e) {
 		return nil
 	}
@@ -374,4 +379,42 @@ func (p Layout) before(ctx context.Context, name, candidate string) error {
 		return e
 	}
 	return p.prune()
+}
+
+// Current installations use conf.d. Older installations can have a monolithic
+// config.json. Test both independently if both are present, using staged geo data.
+func (p Layout) smokeXray(ctx context.Context, candidate string, installed bool) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	file, dir := filepath.Join(p.Dir, "config.json"), filepath.Join(p.Dir, "conf.d")
+	var checks [][]string
+	if st, e := os.Lstat(file); e == nil {
+		if !st.Mode().IsRegular() {
+			return errors.New("invalid Xray config.json")
+		}
+		checks = append(checks, []string{"-c", file})
+	} else if !os.IsNotExist(e) {
+		return e
+	}
+	entries, e := os.ReadDir(dir)
+	if e != nil && !os.IsNotExist(e) {
+		return e
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".json") {
+			checks = append(checks, []string{"-confdir", dir})
+			break
+		}
+	}
+	if len(checks) == 0 && installed {
+		return errors.New("missing Xray configuration for preflight")
+	}
+	for _, check := range checks {
+		cmd := exec.CommandContext(ctx, candidate, "run", "-test", check[0], check[1])
+		cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(candidate))
+		if e := cmd.Run(); e != nil {
+			return fmt.Errorf("Xray configuration validation failed (%s): %w", check[0], e)
+		}
+	}
+	return nil
 }
