@@ -30,6 +30,7 @@ import (
 )
 
 type NodeOptions struct {
+	AllowCloudflare                                                  bool
 	Fallback                                                         Fallback
 	MLDSA                                                            string
 	Route, DownloadHost, DownloadSNI                                 string
@@ -44,6 +45,7 @@ type NodeOptions struct {
 }
 
 type NodeEdit struct {
+	AllowCloudflare                       bool
 	Fallback                              Fallback
 	MLDSA                                 string
 	DownloadListen                        int
@@ -134,6 +136,9 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 	}
 	if err := normalizeNode(&options); err != nil {
 		return "", err
+	}
+	if options.HasReality() && !options.AllowCloudflare && (Cloudflare(ctx, options.SNI) || strings.HasSuffix(options.Route, "reality") && options.DownloadSNI != "" && Cloudflare(ctx, options.DownloadSNI)) {
+		return "", ErrCloudflare
 	}
 	err := withConfig(ctx, func(gid int) error {
 		if options.Tag == "" {
@@ -540,6 +545,9 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				}
 				if !config.IsValidDomain(options.SNI) {
 					return fmt.Errorf("invalid REALITY server name")
+				}
+				if !options.AllowCloudflare && Cloudflare(ctx, options.SNI) {
+					return ErrCloudflare
 				}
 				n.settings["N_SNI"] = options.SNI
 				if n.settings["N_ROUTE"] == "cdn-reality" {

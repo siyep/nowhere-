@@ -421,6 +421,7 @@ func (x xrayCLI) mldsaFlag(fs *flag.FlagSet, mode *string) {
 func (x xrayCLI) add(ctx context.Context, args []string) error {
 	var n xray.NodeOptions
 	fs := x.flags("add")
+	fs.BoolVar(&n.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &n.MLDSA)
 	x.fallbackFlags(fs, &n.Fallback)
 	fs.StringVar(&n.Tag, "tag", "", "node identifier")
@@ -573,6 +574,7 @@ func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) 
 func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	var edit xray.NodeEdit
 	fs := x.flags("edit")
+	fs.BoolVar(&edit.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &edit.MLDSA)
 	x.fallbackFlags(fs, &edit.Fallback)
 	tag := fs.String("tag", "", "node tag")

@@ -405,6 +405,37 @@ func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error
 }
 
 func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
+	for {
+		host, err := x.chooseSNI(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !xray.Cloudflare(ctx, host) {
+			return host, nil
+		}
+		host, err = x.retrySNI(ctx)
+		return host, err
+	}
+}
+func (x xrayCLI) retrySNI(ctx context.Context) (string, error) {
+	g := guide{x.out, x.ui, x.loc}
+	for {
+		host, err := g.line("检测到 Cloudflare，请输入非 Cloudflare 域名（0 取消）：")
+		if err != nil {
+			return "", err
+		}
+		if host == "0" {
+			return "", errWizardCanceled
+		}
+		if config.IsValidDomain(host) && !xray.Cloudflare(ctx, host) {
+			return host, nil
+		}
+		if !config.IsValidDomain(host) {
+			g.print("域名格式不正确")
+		}
+	}
+}
+func (x xrayCLI) chooseSNI(ctx context.Context) (string, error) {
 	g := guide{x.out, x.ui, x.loc}
 	method, err := g.choose("REALITY 伪装站点（须支持 TLS 1.3 + HTTP/2，握手转发到站点的 443 端口）：", "auto",
 		choice{"auto", "从候选池随机抽取并实测择优（推荐，默认）"},

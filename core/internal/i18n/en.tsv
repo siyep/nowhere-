@@ -3264,3 +3264,5 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 警告：后端必须支持所选的 PROXY Protocol 版本，否则连接会失败。	Warning: the backend must accept the selected PROXY protocol version or connections will fail.
 证书有效	Certificate valid
 重定向	Redirect
+检测到 Cloudflare，请输入非 Cloudflare 域名（0 取消）：	Cloudflare detected. Enter a non-Cloudflare domain (0 to cancel):
+允许 Cloudflare 伪装域名（可能被滥用为公共中转）	Allow Cloudflare targets (risk of public relay abuse)
