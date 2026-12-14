@@ -113,6 +113,7 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 	fs.StringVar(&n.User, "user", "root", "user")
 	fs.StringVar(&n.Identity, "identity", "", "key file")
 	fs.StringVar(&n.Via, "via", "", "relay")
+	only := fs.Bool("canary-only", false, "upgrade first host and stop")
 	canary := fs.Bool("canary", false, "pilot")
 	cfg := fs.String("config", "", "R2 file")
 	obj := fs.String("object", "", "object")
@@ -121,6 +122,9 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 	hour := fs.Int("hour", 3, "hour")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return errors.New("invalid fleet options")
+	}
+	if *only && op != "upgrade" {
+		return errors.New("--canary-only requires upgrade")
 	}
 	if !opts.AssumeYes && slices.Contains([]string{"upgrade", "restore", "schedule", "unpack"}, op) {
 		return errors.New("explicit --yes required")
@@ -170,7 +174,10 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 	}
 	switch op {
 	case "status", "doctor", "upgrade":
-		return ns.Run(g.out, fleet.SSH, op, *canary)
+		if *only {
+			ns = ns[:1]
+		}
+		return ns.Run(g.out, fleet.SSH, op, *canary || *only)
 	case "backup", "objects", "download", "restore":
 	default:
 		return errors.New("unknown fleet operation")

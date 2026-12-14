@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -36,7 +37,7 @@ func (ns Nodes) Find(name string) int {
 }
 func (ns Nodes) Validate() error {
 	for i, n := range ns {
-		if !simple.MatchString(n.Name) || ns.Find(n.Name) != i || !config.IsSafeHost(n.Host) || !simple.MatchString(n.User) || !Path.MatchString(n.Identity) || n.Port < 1 || n.Port > 65535 {
+		if !simple.MatchString(n.Name) || ns.Find(n.Name) != i || !config.IsSafeHost(n.Host) || !simple.MatchString(n.User) || strings.HasPrefix(n.User, "-") || strings.Contains(n.Identity, "..") || !Path.MatchString(n.Identity) || n.Port < 1 || n.Port > 65535 {
 			return errors.New("invalid or duplicate SSH node")
 		}
 		for j := 0; n.Via != ""; j++ {
@@ -103,22 +104,62 @@ func (b *bounded) Write(p []byte) (int, error) {
 	}
 	return b.Buffer.Write(p)
 }
+
+// Never forward arbitrary remote stderr. Keep only recognized diagnostics from the tail.
+type tailLog []byte
+
+func (t *tailLog) Write(p []byte) (int, error) {
+	n := len(p)
+	if n > 4096 {
+		p = p[n-4096:]
+	}
+	*t = append(*t, p...)
+	if len(*t) > 4096 {
+		*t = (*t)[len(*t)-4096:]
+	}
+	return n, nil
+}
+func (t tailLog) reason() string {
+	lines := strings.Split(strings.ToLower(string(t)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		for _, msg := range []string{"permission denied", "host key verification failed", "connection refused", "connection timed out", "no route to host", "could not resolve hostname", "connection closed", "no such file or directory", "command not found", "no space left on device", "restore failed", "invalid backup stream", "sha-256 mismatch", "connection reset"} {
+			if strings.Contains(lines[i], msg) {
+				return msg
+			}
+		}
+	}
+	return "remote command failed"
+}
 func SSH(n Node, input []byte, args ...string) ([]byte, error) {
+	var out bounded
+	e := Stream(n, bytes.NewReader(input), &out, args...)
+	if e != nil {
+		return nil, e
+	}
+	return out.Bytes(), nil
+}
+func Stream(n Node, input io.Reader, output io.Writer, args ...string) error {
+	test := n
+	test.Via = ""
+	if e := (Nodes{test}).Validate(); e != nil {
+		return e
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	for _, v := range args {
 		if !regexp.MustCompile("^[a-zA-Z0-9_:.\\-]+$").MatchString(v) {
-			return nil, errors.New("invalid remote argument")
+			return errors.New("invalid remote argument")
 		}
 	}
-	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-F", "/dev/null", "-T", "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oIdentityAgent=none", "-oForwardAgent=no", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10", "-p", strconv.Itoa(n.Port), "-i", n.Identity, "--", n.User + "@" + n.Host, "adam", "--non-interactive"}, args...)...)
-	var out bounded
-	cmd.Stdout = &out
-	cmd.Stdin = bytes.NewReader(input)
-	if cmd.Run() != nil {
-		return nil, fmt.Errorf("%s: SSH or remote command failed", n.Name)
+	cmd := exec.CommandContext(ctx, "ssh", append([]string{"-F", "/dev/null", "-T", "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oIdentityAgent=none", "-oForwardAgent=no", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10", "-p", strconv.Itoa(n.Port), "-i", n.Identity, "--", n.User + "@" + n.Host, "/usr/local/bin/adam-core", "--non-interactive"}, args...)...)
+	var tail tailLog
+	cmd.Stdout = output
+	cmd.Stdin = input
+	cmd.Stderr = &tail
+	if e := cmd.Run(); e != nil {
+		return fmt.Errorf("%s: SSH: %s", n.Name, tail.reason())
 	}
-	return out.Bytes(), nil
+	return nil
 }
 
 type service struct {
@@ -134,12 +175,14 @@ func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 		if op == "upgrade" {
 			if canary && i == 0 {
 				fmt.Fprintln(out, "canary", n.Name)
+			}
+			{
 				b, e := r(n, nil, "status", "--json")
 				if e != nil {
 					return e
 				}
 				if json.Unmarshal(b, &before) != nil || before.Services == nil {
-					return errors.New("invalid canary baseline")
+					return errors.New("invalid upgrade baseline")
 				}
 			}
 			if _, e := r(n, nil, "--yes", "update-script"); e != nil {

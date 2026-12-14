@@ -128,3 +128,34 @@ func TestEncryptedRotation(t *testing.T) {
 		t.Fatal("accepted tampered object")
 	}
 }
+func TestBaselineEveryNodeAndSSH(t *testing.T) {
+	ns := sample()
+	calls := 0
+	e := ns.Run(io.Discard, func(n Node, _ []byte, args ...string) ([]byte, error) {
+		if args[0] == "status" {
+			calls++
+		}
+		state := "active"
+		if args[0] == "doctor" && n.Name == "exit" {
+			state = "inactive"
+		}
+		return []byte(fmt.Sprintf(`{"schema_version":1,"services":{"xray":{"installed":true,"state":%q}}}`, state)), nil
+	}, "upgrade", true)
+	if e == nil || calls != 2 {
+		t.Fatal(calls, e)
+	}
+	var log tailLog
+	log.Write([]byte(strings.Repeat("x", 5000) + "permission denied: secret-token"))
+	if len(log) > 4096 || log.reason() != "permission denied" {
+		t.Fatal("unsafe stderr")
+	}
+	ns[0].User = "-o"
+	if ns.Validate() == nil {
+		t.Fatal("username")
+	}
+	ns = sample()
+	ns[0].Identity = "/root/../key"
+	if ns.Validate() == nil {
+		t.Fatal("identity")
+	}
+}
