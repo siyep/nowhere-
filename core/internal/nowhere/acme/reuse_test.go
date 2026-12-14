@@ -12,7 +12,11 @@ import (
 )
 
 func TestWildcardLineage(t *testing.T) {
-	d := t.TempDir()
+	root := t.TempDir()
+	d := filepath.Join(root, "live")
+	os.Mkdir(d, 0700)
+	os.Mkdir(filepath.Join(root, "renewal"), 0700)
+	os.WriteFile(filepath.Join(root, "renewal", "other.example.org.conf"), []byte("authenticator = dns-cloudflare\n"), 0600)
 	dir := filepath.Join(d, "other.example.org")
 	os.Mkdir(dir, 0700)
 	pub, key, _ := ed25519.GenerateKey(nil)
@@ -25,8 +29,11 @@ func TestWildcardLineage(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	if got := findLineage(d, Certificate{}, "example.org", "example.org", "letsencrypt-http"); got.Chain != "" {
+		t.Fatal("renewal method mismatch")
+	}
 	for _, h := range []string{"example.org", "one.example.org", "one.two.example.org", "bad.org"} {
-		got := findLineage(d, Certificate{}, h, "example.org")
+		got := findLineage(d, Certificate{}, h, "example.org", "cloudflare-dns")
 		if (got.Chain != "") != (h == "example.org" || h == "one.example.org") {
 			t.Fatal(h)
 		}

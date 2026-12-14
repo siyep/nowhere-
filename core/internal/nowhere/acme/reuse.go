@@ -44,7 +44,10 @@ func CertbotMethod(domain string) string {
 	if !config.IsValidDomain(domain) {
 		return ""
 	}
-	settings, _ := config.ReadINI("/etc/letsencrypt/renewal/" + domain + ".conf")
+	return renewalMethod("/etc/letsencrypt/renewal", domain)
+}
+func renewalMethod(dir, domain string) string {
+	settings, _ := config.ReadINI(filepath.Join(dir, domain+".conf"))
 	switch settings["authenticator"] {
 	case "standalone":
 		return "letsencrypt-http"
@@ -61,9 +64,9 @@ func Reusable(method, domain, zone string) Certificate {
 	if !UsesCertbot(method) || exact.Chain == "" {
 		return exact
 	}
-	return findLineage("/etc/letsencrypt/live", exact, domain, zone)
+	return findLineage("/etc/letsencrypt/live", exact, domain, zone, method)
 }
-func findLineage(dir string, exact Certificate, domain, zone string) Certificate {
+func findLineage(dir string, exact Certificate, domain, zone, method string) Certificate {
 	now := time.Now()
 	candidates := []Certificate{exact}
 	dirs, _ := os.ReadDir(dir)
@@ -75,6 +78,10 @@ func findLineage(dir string, exact Certificate, domain, zone string) Certificate
 		candidates = append(candidates, Certificate{filepath.Join(p, "fullchain.pem"), filepath.Join(p, "privkey.pem")})
 	}
 	for _, c := range candidates {
+		lineage := filepath.Base(filepath.Dir(c.Chain))
+		if renewalMethod(filepath.Join(filepath.Dir(dir), "renewal"), lineage) != method {
+			continue
+		}
 		if left, ok := c.RemainingValidity(domain, now); !ok || left < MinimumReuseValidity {
 			continue
 		}
@@ -86,7 +93,7 @@ func findLineage(dir string, exact Certificate, domain, zone string) Certificate
 		}
 		return c
 	}
-	if zone != "" {
+	if zone != "" || renewalMethod(filepath.Join(filepath.Dir(dir), "renewal"), domain) != method {
 		return Certificate{}
 	}
 	return exact

@@ -214,7 +214,12 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 			}
 			switch existing {
 			case acme.ManagedCertificate("letsencrypt-http", acme.Lineage(options.Domain, existing.Chain)):
-				n.settings["N_CERT_METHOD"] = acme.CertbotMethod(acme.Lineage(options.Domain, existing.Chain))
+				lineage := acme.Lineage(options.Domain, existing.Chain)
+				method := acme.CertbotMethod(lineage)
+				if method == "" || method != options.Issuer {
+					return &CertificateSetupError{fmt.Errorf("Certbot renewal method changed")}
+				}
+				n.settings["N_CERT_METHOD"], n.settings["N_CERT_LINEAGE"] = method, lineage
 			case acme.ManagedCertificate("letsencrypt-dns", options.Domain):
 				n.settings["N_CERT_METHOD"] = "letsencrypt-dns"
 			}

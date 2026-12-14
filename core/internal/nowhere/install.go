@@ -425,7 +425,7 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 		chain, key = "", ""
 		if remaining, matches := managed.RemainingValidity(domain, time.Now()); matches {
 			currentMethod := acme.CertbotMethod(acme.Lineage(domain, managed.Chain))
-			sameMethod := !acme.UsesCertbot(method) || currentMethod == "" || currentMethod == method
+			sameMethod := !acme.UsesCertbot(method) || currentMethod == method
 			switch {
 			case remaining < acme.MinimumReuseValidity:
 				issue = acme.ReissueWithDNS
@@ -483,6 +483,10 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	}
 	if leaf.VerifyHostname(domain) != nil || !leaf.NotAfter.After(now) {
 		return fmt.Errorf("Nowhere certificate does not cover %s or is outside its validity period", domain)
+	}
+	delete(values, "CERT_LINEAGE")
+	if acme.UsesCertbot(method) {
+		values["CERT_LINEAGE"] = acme.Lineage(domain, chain)
 	}
 	values["CRT_VALUE"], values["KEY_PEM_VALUE"] = chain, key
 	_, err = cert.SyncCertCopy(chain, key, activeCrt, activeKey, serviceUser)

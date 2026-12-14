@@ -229,6 +229,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.remove(draftPath)
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
+	f.mkdirAll("/etc/letsencrypt/renewal")
+	f.write("/etc/letsencrypt/renewal/portal.example.test.conf", "authenticator = standalone\n")
 	for _, pem := range []string{"fullchain.pem", "privkey.pem"} {
 		f.copy("/fixtures/cert-fixture-expiring/"+pem, lineage+"/"+pem)
 	}
