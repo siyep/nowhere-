@@ -405,17 +405,11 @@ func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error
 }
 
 func (x xrayCLI) realitySNI(ctx context.Context) (string, error) {
-	for {
-		host, err := x.chooseSNI(ctx)
-		if err != nil {
-			return "", err
-		}
-		if !xray.Cloudflare(ctx, host) {
-			return host, nil
-		}
-		host, err = x.retrySNI(ctx)
+	host, err := x.chooseSNI(ctx)
+	if err != nil || !xray.Cloudflare(ctx, host) {
 		return host, err
 	}
+	return x.retrySNI(ctx)
 }
 func (x xrayCLI) retrySNI(ctx context.Context) (string, error) {
 	g := guide{x.out, x.ui, x.loc}

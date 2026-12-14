@@ -91,6 +91,10 @@ func cloudflare(ctx context.Context, host string, res cfDNS, head func(context.C
 	return false
 }
 func Cloudflare(ctx context.Context, host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if strings.HasSuffix(host, ".invalid") {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	return cloudflare(ctx, host, net.DefaultResolver, func(ctx context.Context, addr string) http.Header {

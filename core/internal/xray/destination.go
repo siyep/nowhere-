@@ -34,14 +34,25 @@ func probeDestination(ctx context.Context, addr, sni string, roots *x509.CertPoo
 		return
 	}
 	req.Host = sni
+	// Tracing callbacks may finish after cancellation. Never mutate the returned report there.
+	handshake := make(chan DestinationReport, 1)
 	var start time.Time
 	trace := &httptrace.ClientTrace{TLSHandshakeStart: func() { start = time.Now() }, TLSHandshakeDone: func(cs tls.ConnectionState, e error) {
-		d.Millis = time.Since(start).Milliseconds()
-		d.TLS13 = cs.Version == tls.VersionTLS13
-		d.Valid = e == nil && len(cs.VerifiedChains) > 0
-		d.H2 = cs.NegotiatedProtocol == "h2"
+		var result DestinationReport
+		result.Millis = time.Since(start).Milliseconds()
+		result.TLS13 = cs.Version == tls.VersionTLS13
+		result.Valid = e == nil && len(cs.VerifiedChains) > 0
+		result.H2 = cs.NegotiatedProtocol == "h2"
+		select {
+		case handshake <- result:
+		default:
+		}
 	}}
 	resp, e := tr.RoundTrip(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	select {
+	case d = <-handshake:
+	default:
+	}
 	if e == nil {
 		resp.Body.Close()
 		d.HTTP = resp.StatusCode

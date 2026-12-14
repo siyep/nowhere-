@@ -46,6 +46,10 @@ func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.
 	} else {
 		err = screen.run(args[0], args[1:])
 	}
+	if errors.Is(err, errWizardCanceled) {
+		fmt.Fprintln(stderr, loc.T("已取消"))
+		return 0
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -698,7 +702,9 @@ func (x xrayCLI) menu() error {
 			}
 			args = []string{answer}
 		}
-		if err := x.run(action, args); err != nil {
+		if err := x.run(action, args); errors.Is(err, errWizardCanceled) {
+			g.print("已取消")
+		} else if err != nil {
 			fmt.Fprintln(x.control.Runner.Err, err)
 		}
 		if err := g.pause(); err != nil {

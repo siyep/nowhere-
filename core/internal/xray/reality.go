@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"math/big"
 	"net"
+	"strings"
 	"time"
 )
 
@@ -55,6 +56,9 @@ func SelectRealitySite(ctx context.Context, report func(string, time.Duration)) 
 
 // ProbeRealitySite checks the candidate’s TLS 1.3 and HTTP/2 negotiation.
 func ProbeRealitySite(ctx context.Context, host string) time.Duration {
+	if strings.HasSuffix(host, ".invalid") {
+		return 0
+	}
 	dialer := tls.Dialer{Config: &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		ServerName: host,

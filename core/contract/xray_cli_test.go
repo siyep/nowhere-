@@ -64,6 +64,9 @@ func contractXrayCli(t *testing.T, args []string) {
 	checkMLDSA("vision", false)
 	checkMLDSA("real", true)
 	verifyFallback(f, run, adam, xr)
+	cf := run("edit", "vision", "--sni", "www.cloudflare.com")
+	f.reject(cf, "Cloudflare SNI accepted without override")
+	f.require(strings.Contains(cf.stdout+cf.stderr, "Cloudflare"), "missing Cloudflare warning")
 	profile := tmp + "/exit.json"
 	f.write(profile, `{"protocol":"socks","address":"1.1.1.1","port":1080,"user":"demo","password":"secret-test"}`)
 	f.success(run("outbound", "add", "--name", "demo", "--domains", "example.org", "--file", profile))
