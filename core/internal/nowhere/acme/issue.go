@@ -44,7 +44,8 @@ func issueWithDNS(ctx context.Context, control service.Controller, method, domai
 	result := ManagedCertificate(method, domain)
 	args := []string{"certonly", "--non-interactive", "--agree-tos", "--email", email, "--cert-name", domain, "-d", domain}
 	if zone := dns.Wildcard; zone != "" {
-		if method != "cloudflare-dns" || !config.IsValidDomain(zone) || domain != zone && strings.SplitN(domain, ".", 2)[1] != zone {
+		_, parent, _ := strings.Cut(domain, ".")
+		if method != "cloudflare-dns" || !config.IsValidDomain(zone) || domain != zone && parent != zone {
 			return Certificate{}, fmt.Errorf("wildcard requires cloudflare-dns and the apex or a direct child")
 		}
 		args = append(args[:len(args)-1], zone, "-d", "*."+zone)

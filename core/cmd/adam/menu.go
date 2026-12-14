@@ -97,6 +97,7 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 		{"域名反代（Caddy 多域名自动 HTTPS / Cloudflare Tunnel）", []string{"proxy"}},
 		{"脚本卸载", []string{"uninstall-script"}},
 		{"核心版本管理", []string{"core"}},
+		{"主节点管理及备份", []string{"fleet"}},
 	})
 }
 

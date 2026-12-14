@@ -3327,3 +3327,30 @@ Xray 核心选项	Xray core options
 单节点：嗅探与入站 sockopt	Single node: sniffing and inbound sockopt
 输入完整 JSON 替换该范围选项，{} 重置，回车取消（不修改分享链接）：	Replace this scope with JSON, {} to reset, Enter to cancel (share links unchanged):
 请选择 [0-20]: 	Choose [0-20]:
+主节点管理及备份	Fleet management and backups
+节点清单管理	Manage inventory
+节点状态	Node status
+节点诊断	Node diagnostics
+先试点一台，再逐台升级，出错即停	Upgrade one canary, then the rest in order. Stop on error.
+异地备份（Cloudflare R2）	Off-site backups (Cloudflare R2)
+离线聚合导出	Build offline client profiles
+恢复到指定节点	Restore to a selected node
+列出节点	List nodes
+替换节点设置	Replace node settings
+立即加密备份	Encrypt and back up now
+列出备份	List backups
+下载并解密到新文件	Download and decrypt to a new file
+每日定时备份	Schedule daily backups
+节点名称（留空全部）	Node name (blank for all)
+请先核对 SSH 主机指纹并加入 known_hosts。仅记录密钥路径。	Verify the SSH host key and add it to known_hosts first. Only the key path is stored.
+SSH 主机	SSH host
+SSH 端口（默认 60000）	SSH port (default 60000)
+SSH 用户（默认 root）	SSH user (default root)
+私钥绝对路径	Absolute private key path
+导出中转节点名称（可留空）	Relay node for exports (optional)
+备份对象名（含来源节点）	Backup object including source node
+目标新公网 IP（留空保留原配置）	New public IP (blank to keep existing settings)
+每日执行小时（0–23，默认 3，-1 取消）	Daily hour (0–23, default 3, -1 to remove)
+R2 私密配置文件路径（留空使用环境变量）	Private R2 settings file (blank for environment)
+新的输出路径	New output path
+确认执行此操作？恢复会覆盖目标配置，备份按保留份数轮换。	Proceed? Restore overwrites target settings. Backup rotates older objects.

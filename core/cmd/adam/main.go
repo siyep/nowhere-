@@ -37,6 +37,8 @@ type cliOpts struct {
 	Args           []string
 	ui             *prompt.Prompter
 	menuLanguage   bool
+	remoteRestore  bool
+	migrating      bool
 }
 
 func parseGlobalFlags(argv []string) (cliOpts, error) {
@@ -122,6 +124,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "fleet":
+		if err := fleetCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case "core":
 		if err := coreCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
 			fmt.Fprintln(stderr, err)
