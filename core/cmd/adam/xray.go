@@ -734,7 +734,7 @@ func (x xrayCLI) coreOptions(ctx context.Context, args []string) error {
 		g.print("设置全局生效。嗅探用于全部节点，UDP 开关只控制默认直连，住宅出口与 CN 屏蔽优先。")
 		fmt.Fprintln(x.out, `{"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true},"loglevel":"warning","domainStrategy":"AsIs","udp":true,"mux":0,"fragment":false,"noise":false,"sockopt":{"tcpFastOpen":false}}`)
 		var e error
-		*raw, e = g.line("输入完整 JSON 替换该范围选项，{} 重置，回车取消（不修改分享链接）：")
+		*raw, e = g.line("输入全局 JSON，省略保留原值，null 移除，{} 重置，回车取消（不修改分享链接）：")
 		if e != nil || *raw == "" {
 			return e
 		}

@@ -101,7 +101,7 @@ adam fleet schedule --hour 3 --config /root/r2.json --yes
 
 R2 私密 JSON 文件设为 0600，字段为 Account、Bucket、Prefix、Access、Secret、Passphrase（至少 16 字节）、Keep（每节点默认 7 份）。可通过 R2_ACCOUNT_ID、R2_BUCKET、R2_PREFIX、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、ADAM_BACKUP_PASSPHRASE、R2_KEEP 覆盖。root 定时任务依赖 /etc/cron.d，需绝对路径和完整配置文件，小时填 -1 取消。请另存口令。主节点上传前按 v1 格式用 AES-256-GCM 分块加密并绑定源节点及对象名，不兼容未带版本的开发期备份，下载时解密到新建的 0600 文件。恢复会覆盖目标配置。本地 `adam restore FILE --new-ip IP` 改写公网 IP、网卡绑定并按目标架构补装缺少的核心。确认目标后再用 `--non-interactive --yes`。
 
-**Xray 核心选项。** 全局设置示例为 `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`。mux 仅用于非 Vision 的 VLESS 出站，配置出口分流后由分流模块管理 DNS。嗅探设置对所有节点生效。将 `"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}` 加到同一个 JSON 对象。UDP 开关仅控制默认直连，不覆盖住宅出口与 CN 屏蔽。使用 `--reset` 清除全局设置，分享链接不变。
+**Xray 核心选项。** 全局设置示例为 `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`。mux 仅用于非 Vision 的 VLESS 出站，配置出口分流后由分流模块管理 DNS。嗅探设置对所有节点生效。将 `"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}` 加到同一个 JSON 对象。UDP 开关仅控制默认直连，不覆盖住宅出口与 CN 屏蔽。省略的选项保留原值，false 或 0 显式关闭，null 删除单项，使用 `--reset` 清除全局设置，分享链接不变。
 
 ## v9.3 更新内容
 

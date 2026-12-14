@@ -65,3 +65,17 @@ func TestGlobalOptionRouting(t *testing.T) {
 		t.Fatal("stale rule")
 	}
 }
+
+func TestOptionsOmitDisableRemove(t *testing.T) {
+	b := []byte(`{"fragment":true,"mux":8,"noise":true}`)
+	for range 2 {
+		var e error
+		b, e = mergeOptions(b, []byte(`{"fragment":false,"mux":null}`))
+		if e != nil || string(b) != `{"fragment":false,"noise":true}` {
+			t.Fatal(string(b), e)
+		}
+	}
+	if reset, e := mergeOptions(b, []byte("{}")); e != nil || reset != nil {
+		t.Fatal("not reset")
+	}
+}

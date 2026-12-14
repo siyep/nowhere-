@@ -3325,7 +3325,7 @@ SSH 管理	SSH management
 Xray 核心选项	Xray core options
 全局：DNS、路由、日志、UDP、出站 mux、分片和噪声、sockopt	Global: DNS, routing, logging, UDP, outbound mux, fragmentation, noise and sockopt
 单节点：嗅探与入站 sockopt	Single node: sniffing and inbound sockopt
-输入完整 JSON 替换该范围选项，{} 重置，回车取消（不修改分享链接）：	Replace this scope with JSON, {} to reset, Enter to cancel (share links unchanged):
+输入全局 JSON，省略保留原值，null 移除，{} 重置，回车取消（不修改分享链接）：	Enter global JSON. Omitted keys stay unchanged, null removes, {} resets, Enter cancels. Share links are unchanged.
 请选择 [0-20]: 	Choose [0-20]:
 主节点管理及备份	Fleet management and backups
 节点清单管理	Manage inventory

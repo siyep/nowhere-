@@ -196,26 +196,59 @@ func (o options) node(b []byte) ([]byte, error) {
 	return formatted(doc)
 }
 
-func SetOptions(ctx context.Context, ctl service.Controller, b []byte) error {
-	o, e := parseOptions(b)
-	if e != nil {
-		return e
+// Missing keys leave existing settings alone. False and zero explicitly
+// disable features, null removes the option and an empty object resets all.
+func mergeOptions(before, patch []byte) ([]byte, error) {
+	if _, e := parseOptions(patch); e != nil {
+		return nil, e
 	}
+	var fields map[string]json.RawMessage
+	if e := json.Unmarshal(patch, &fields); e != nil {
+		return nil, e
+	}
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	base := make(map[string]json.RawMessage)
+	if len(before) > 0 {
+		if e := json.Unmarshal(before, &base); e != nil || base == nil {
+			return nil, badOptions
+		}
+	}
+	for key, v := range fields {
+		if string(v) == "null" {
+			delete(base, key)
+		} else {
+			base[key] = v
+		}
+	}
+	if len(base) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(base)
+}
+func SetOptions(ctx context.Context, ctl service.Controller, b []byte) error {
 	return withConfig(ctx, func(gid int) error {
-		prev, e := readOptions()
+		ch, e := stageFile(optionsPath, 0600, 0, nil)
 		if e != nil {
 			return e
 		}
-		var fields object
-		if e = json.Unmarshal(b, &fields); e != nil {
-			return e
-		}
-		if len(fields) == 0 {
-			b = nil
-		}
-		ch, e := stageFile(optionsPath, 0600, 0, b)
+		ch.after, e = mergeOptions(ch.before, b)
 		if e != nil {
 			return e
+		}
+		var prev, o options
+		if ch.before != nil {
+			prev, e = parseOptions(ch.before)
+			if e != nil && ch.after != nil {
+				return e
+			}
+		}
+		if ch.after != nil {
+			o, e = parseOptions(ch.after)
+			if e != nil {
+				return e
+			}
 		}
 		changes := []fileChange{ch}
 		if prev.Sniff != nil || o.Sniff != nil {
