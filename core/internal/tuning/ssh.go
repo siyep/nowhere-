@@ -23,6 +23,7 @@ import (
 type SSHKey struct {
 	Line, Fingerprint string
 	Weak              bool
+	Bits              int
 }
 
 func ParseSSHKey(ctx context.Context, line string) (SSHKey, error) {
@@ -51,7 +52,7 @@ func ParseSSHKey(ctx context.Context, line string) (SSHKey, error) {
 	if f[0] == "ssh-rsa" && bits < 1024 {
 		return SSHKey{}, bad
 	}
-	return SSHKey{clean, fields[1], f[0] == "ssh-rsa" && bits < 3072}, nil
+	return SSHKey{clean, fields[1], f[0] == "ssh-rsa" && bits < 3072, bits}, nil
 }
 
 func addKey(old []byte, key string) ([]byte, error) {
@@ -62,7 +63,7 @@ func addKey(old []byte, key string) ([]byte, error) {
 			continue
 		}
 		fields := strings.Fields(line)
-		if strings.HasPrefix(line, key) && (len(line) == len(key) || line[len(key)] == ' ' || line[len(key)] == '\t') {
+		if len(fields) >= 2 && fields[0]+" "+fields[1] == key {
 			return old, nil
 		}
 		if slices.Contains(fields, blob) {
@@ -77,9 +78,10 @@ const sshMarker = "# Adam SSH policy"
 func sshConfig(data []byte, port int, oldPorts []int, secure bool) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nPort %d\n", sshMarker, port)
-	if secure {
+	if secure || strings.HasPrefix(string(data), sshMarker+"\n") {
 		b.WriteString("PubkeyAuthentication yes\nPasswordAuthentication no\nChallengeResponseAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n")
-	} else {
+	}
+	if !secure {
 		for _, p := range oldPorts {
 			if p != port {
 				fmt.Fprintf(&b, "Port %d\n", p)
@@ -158,10 +160,14 @@ func (p sshPlan) run(key SSHKey) (backup string, result error) {
 		}
 	}
 	var undo []func() error
+	changed := false
 	defer func() {
 		if result != nil {
 			for i := len(undo) - 1; i >= 0; i-- {
 				result = errors.Join(result, undo[i]())
+			}
+			if changed {
+				result = errors.Join(result, p.recover())
 			}
 		}
 	}()
@@ -188,7 +194,8 @@ func (p sshPlan) run(key SSHKey) (backup string, result error) {
 	if e = p.prepare(&undo); e != nil {
 		return backup, e
 	}
-	undo = append(undo, p.recover, func() error { return config.WriteAtomic(p.path, data, cfg.Mode().Perm()) })
+	changed = true
+	undo = append(undo, func() error { return config.WriteAtomic(p.path, data, cfg.Mode().Perm()) })
 	for _, secure := range []bool{false, true} {
 		if e = config.WriteAtomic(p.path, sshConfig(data, p.port, p.oldPorts, secure), 0600); e != nil {
 			return backup, e
@@ -200,7 +207,7 @@ func (p sshPlan) run(key SSHKey) (backup string, result error) {
 	return backup, nil
 }
 
-func checkSSH(raw string, port int, secure bool) error {
+func checkSSH(raw string, port int, secure bool, key SSHKey) error {
 	fields := map[string]string{}
 	var ports []string
 	for l := range strings.SplitSeq(raw, "\n") {
@@ -221,6 +228,20 @@ func checkSSH(raw string, port int, secure bool) error {
 	}
 	if fields["passwordauthentication"] != "no" || fields["kbdinteractiveauthentication"] != "no" || fields["pubkeyauthentication"] != "yes" || !slices.Contains([]string{"without-password", "prohibit-password"}, fields["permitrootlogin"]) || !slices.Contains(strings.Fields(fields["authorizedkeysfile"]), ".ssh/authorized_keys") || !slices.Contains([]string{"any", "publickey"}, fields["authenticationmethods"]) {
 		return errors.New("effective SSH policy would prevent key login or allow passwords")
+	}
+	alg := strings.Fields(key.Line)[0]
+	accepted := strings.Split(fields["pubkeyacceptedalgorithms"], ",")
+	if alg == "ssh-rsa" {
+		minimum, _ := strconv.Atoi(fields["requiredrsasize"])
+		if key.Bits < minimum {
+			return errors.New("RSA key below server minimum")
+		}
+		if slices.Contains(accepted, "rsa-sha2-512") || slices.Contains(accepted, "rsa-sha2-256") {
+			alg = ""
+		}
+	}
+	if alg != "" && fields["pubkeyacceptedalgorithms"] != "" && !slices.Contains(accepted, alg) {
+		return errors.New("SSH key algorithm disabled by server policy")
 	}
 	for _, name := range []string{"denyusers", "denygroups", "allowusers", "allowgroups", "forcecommand"} {
 		if v := fields[name]; v != "" && v != "none" {
@@ -279,7 +300,11 @@ func (m Manager) SSH(ctx context.Context, port int, key SSHKey) (string, error) 
 	}
 	restore := func(c context.Context) error {
 		if selinux {
-			return m.Runner.Run(c, "restorecon", "-R", path, "/root/.ssh")
+			paths := []string{"-R", path}
+			if _, err := os.Stat("/root/.ssh"); err == nil {
+				paths = append(paths, "/root/.ssh")
+			}
+			return m.Runner.Run(c, "restorecon", paths...)
 		}
 		return nil
 	}
@@ -355,7 +380,7 @@ func (m Manager) SSH(ctx context.Context, port int, key SSHKey) (string, error) 
 		if e != nil {
 			return e
 		}
-		if e = checkSSH(string(effective), port, secure); e != nil {
+		if e = checkSSH(string(effective), port, secure, key); e != nil {
 			return e
 		}
 		if e = reload(ctx); e != nil {

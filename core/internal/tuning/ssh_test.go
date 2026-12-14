@@ -85,3 +85,49 @@ func TestSSHTransaction(t *testing.T) {
 		}
 	}
 }
+
+func TestSSHDIncludePrecedence(t *testing.T) {
+	sshd, e := exec.LookPath("sshd")
+	if e != nil {
+		t.Skip("requires sshd")
+	}
+	dir := t.TempDir()
+	path, drop, host := filepath.Join(dir, "config"), filepath.Join(dir, "50-cloud-init.conf"), filepath.Join(dir, "host")
+	if err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", host).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(drop, []byte("PasswordAuthentication yes\nPermitRootLogin no\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := os.ReadFile(host + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := ParseSSHKey(t.Context(), string(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secure := range []bool{false, true} {
+		data := sshConfig([]byte("Include "+drop+"\nPort 22\n"), 32222, []int{22}, secure)
+		if e := os.WriteFile(path, data, 0600); e != nil {
+			t.Fatal(e)
+		}
+		for _, mode := range []string{"-t", "-T"} {
+			out, e := exec.Command(sshd, mode, "-h", host, "-f", path).CombinedOutput()
+			if e != nil {
+				if strings.Contains(string(out), "Missing privilege separation directory") {
+					t.Skip(string(out))
+				}
+				t.Fatal(string(out))
+			}
+			if mode == "-T" {
+				if e := checkSSH(string(out), 32222, secure, k); e != nil {
+					t.Fatal(e)
+				}
+				if !secure && !strings.Contains(string(out), "passwordauthentication yes") {
+					t.Fatal("password disabled too early")
+				}
+			}
+		}
+	}
+}
