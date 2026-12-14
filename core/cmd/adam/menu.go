@@ -96,6 +96,7 @@ func topMenu(opts cliOpts, langFile string, loc i18n.Localizer, out, stderr io.W
 		{"Realm 端口转发（TCP / UDP 转发、负载均衡、WS / TLS 隧道）", []string{"realm"}},
 		{"域名反代（Caddy 多域名自动 HTTPS / Cloudflare Tunnel）", []string{"proxy"}},
 		{"脚本卸载", []string{"uninstall-script"}},
+		{"核心版本管理", []string{"core"}},
 	})
 }
 

@@ -1,0 +1,279 @@
+// Package corepin keeps complete, private generations apart from live state.
+package corepin
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/siyep/nowhere-/core/internal/config"
+	"golang.org/x/sys/unix"
+)
+
+type Layout struct{ Bin, Dir, Root string }
+
+func Paths(name string) Layout {
+	m := map[string]Layout{"xray": {"/opt/adam-xray/xray", "/etc/adam-xray", ""}, "snell": {"/usr/local/bin/snell-server", "/etc/snell", ""}, "realm": {"/usr/local/bin/realm", "/etc/adam-realm", ""}, "nowhere": {"/usr/local/bin/nowhere", "/etc/nowhere", ""}}
+	p := m[name]
+	if p.Bin != "" {
+		p.Root = "/var/lib/adam/core-history/" + name
+	}
+	return p
+}
+func (p Layout) files() []string {
+	paths := []string{p.Bin, p.Dir}
+	if filepath.Base(p.Bin) == "xray" {
+		for _, n := range []string{"geoip.dat", "geosite.dat"} {
+			paths = append(paths, filepath.Join(filepath.Dir(p.Bin), n))
+		}
+	}
+	return paths
+}
+func (p Layout) Pin(tag string) error {
+	if p.Root == "" {
+		return errors.New("unknown core")
+	}
+	if e := os.MkdirAll(p.Root, 0700); e != nil {
+		return e
+	}
+	return config.WriteAtomic(p.Root+"/pin", []byte(tag), 0600)
+}
+func (p Layout) Tag() string {
+	b, _ := os.ReadFile(p.Root + "/pin")
+	return strings.TrimSpace(string(b))
+}
+func Pinned(name string) bool { return Paths(name).Tag() != "" }
+func Check(data []byte, want string) error {
+	sum := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), want) {
+		return errors.New("SHA-256 mismatch")
+	}
+	return nil
+}
+func copyTree(src, dst string) error {
+	st, e := os.Lstat(src)
+	if e != nil {
+		return e
+	}
+	switch {
+	case st.IsDir():
+		if e = os.Mkdir(dst, 0700); e != nil {
+			return e
+		}
+		entries, e := os.ReadDir(src)
+		if e != nil {
+			return e
+		}
+		for _, d := range entries {
+			if e = copyTree(filepath.Join(src, d.Name()), filepath.Join(dst, d.Name())); e != nil {
+				return e
+			}
+		}
+	case st.Mode()&os.ModeSymlink != 0:
+		link, e := os.Readlink(src)
+		if e != nil {
+			return e
+		}
+		return os.Symlink(link, dst)
+	case st.Mode().IsRegular():
+		f, e := os.Open(src)
+		if e != nil {
+			return e
+		}
+		defer f.Close()
+		out, e := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return e
+		}
+		_, e = io.Copy(out, f)
+		if e = errors.Join(e, out.Sync(), out.Close()); e != nil {
+			return e
+		}
+	default:
+		return errors.New("unexpected special file in core state")
+	}
+	if os.Geteuid() == 0 {
+		stat := st.Sys().(*syscall.Stat_t)
+		if e = os.Chown(dst, int(stat.Uid), int(stat.Gid)); e != nil {
+			return e
+		}
+	}
+	return os.Chmod(dst, st.Mode().Perm())
+}
+func (p Layout) List() []string {
+	dirs, _ := filepath.Glob(p.Root + "/g-*")
+	slices.Sort(dirs)
+	slices.Reverse(dirs)
+	return dirs
+}
+func (p Layout) snapshot() (string, error) {
+	if e := os.MkdirAll(p.Root, 0700); e != nil {
+		return "", e
+	}
+	tmp, e := os.MkdirTemp(p.Root, ".stage-")
+	if e != nil {
+		return "", e
+	}
+	defer os.RemoveAll(tmp)
+	for i, path := range p.files() {
+		if _, e = os.Lstat(path); i > 0 && os.IsNotExist(e) {
+			continue
+		}
+		if e = copyTree(path, fmt.Sprintf("%s/%d", tmp, i)); e != nil {
+			return "", e
+		}
+	}
+	if e = config.WriteAtomic(tmp+"/pin", []byte(p.Tag()), 0600); e != nil {
+		return "", e
+	}
+	dst := fmt.Sprintf("%s/g-%d", p.Root, time.Now().UnixNano())
+	return dst, os.Rename(tmp, dst)
+}
+func (p Layout) prune() error {
+	dirs := p.List()
+	for _, d := range dirs[min(len(dirs), 2):] {
+		if e := os.RemoveAll(d); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func (p Layout) replace(dir string) error {
+	for i, path := range p.files() {
+		src := fmt.Sprintf("%s/%d", dir, i)
+		tmp, e := os.MkdirTemp(filepath.Dir(path), ".adam-swap-")
+		if e != nil {
+			return e
+		}
+		defer os.RemoveAll(tmp)
+		next := tmp + "/next"
+		_, err := os.Lstat(path)
+		if _, e = os.Lstat(src); os.IsNotExist(e) && path != p.Bin {
+			if err == nil {
+				if e = os.Rename(path, next); e != nil {
+					return e
+				}
+			}
+			continue
+		}
+		if e = copyTree(src, next); e != nil {
+			return e
+		}
+		if os.IsNotExist(err) {
+			e = os.Rename(next, path)
+		} else {
+			e = unix.Renameat2(unix.AT_FDCWD, next, unix.AT_FDCWD, path, unix.RENAME_EXCHANGE)
+		}
+		if e != nil {
+			return e
+		}
+	}
+	tag, e := os.ReadFile(dir + "/pin")
+	if e != nil {
+		return e
+	}
+	return p.Pin(string(tag))
+}
+func (p Layout) Restore(index int, repair func() error) error {
+	dirs := p.List()
+	if index < 1 || index > len(dirs) || index > 2 {
+		return errors.New("snapshot not found")
+	}
+	prior, e := p.snapshot()
+	if e != nil {
+		return e
+	}
+	if e = p.replace(dirs[index-1]); e == nil {
+		e = repair()
+	}
+	if e != nil {
+		if back := p.replace(prior); back != nil {
+			return errors.Join(e, back)
+		}
+		return errors.Join(e, repair(), os.RemoveAll(prior))
+	}
+	return errors.Join(os.RemoveAll(dirs[index-1]), p.prune())
+}
+
+type policyKey struct{}
+
+func Strict(ctx context.Context, sha string) context.Context {
+	return context.WithValue(ctx, policyKey{}, sha)
+}
+func Digest(ctx context.Context) (string, bool) {
+	v, ok := ctx.Value(policyKey{}).(string)
+	return v, ok
+}
+
+// Cores without a config-test verb are started briefly in a fresh network
+// namespace. Never let a probe open public listeners or contact a peer.
+func smoke(ctx context.Context, bin string, args ...string) error {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	if e := cmd.Start(); e != nil {
+		return errors.New("isolated core preflight unavailable (requires Linux network namespace)")
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+		return errors.New("candidate exited during isolated configuration test")
+	case <-time.After(1500 * time.Millisecond):
+		_ = cmd.Process.Kill()
+		<-done
+		return ctx.Err()
+	}
+}
+func Before(ctx context.Context, name, candidate string) error {
+	p := Paths(name)
+	if _, e := os.Stat(p.Bin); os.IsNotExist(e) {
+		return nil
+	}
+	if _, strict := Digest(ctx); strict {
+		var args [][]string
+		switch name {
+		case "realm":
+			if _, e := os.Stat(p.Dir + "/config.toml"); e == nil {
+				args = append(args, []string{"-c", p.Dir + "/config.toml"})
+			}
+		case "snell":
+			paths, _ := filepath.Glob(p.Dir + "/ports/*.conf")
+			for _, f := range append(paths, p.Dir+"/snell-server.conf") {
+				args = append(args, []string{"-c", f})
+			}
+		case "nowhere":
+			v, e := config.ParseSafeEnvFile(p.Dir+"/.service.env", nil)
+			if e != nil {
+				return e
+			}
+			uri := v["NOWHERE_PORTAL"]
+			if uri == "" {
+				uri = v["NOWHERE_EGRESS"]
+			}
+			if uri == "" {
+				return errors.New("missing Nowhere runtime settings")
+			}
+			args = append(args, []string{uri})
+		}
+		for _, a := range args {
+			if e := smoke(ctx, candidate, a...); e != nil {
+				return e
+			}
+		}
+	}
+	if _, e := p.snapshot(); e != nil {
+		return e
+	}
+	return p.prune()
+}

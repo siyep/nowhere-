@@ -3311,3 +3311,14 @@ SSH 管理	SSH management
 确认执行所选 SSH 操作？	Apply the selected SSH changes?
 公钥已导入	Public key imported
 端口无效	Invalid port
+核心版本管理	Core versions
+选择核心操作	Choose a core operation
+查看锁定和快照	View pin and snapshots
+指定版本安装、升级或降级并锁定	Install, upgrade or downgrade to a pinned release
+解除版本锁定	Unlock version
+恢复成对快照	Restore paired snapshot
+版本标签（例如 v3.6.1）	Release tag (for example v3.6.1)
+输入可信的 Snell 可执行文件 SHA-256	Enter the trusted SHA-256 of the Snell executable
+上一版	Previous version
+上两版	Two versions back
+确认更改核心版本或锁定状态？	Change the core version or pin?

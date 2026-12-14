@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,9 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
+	}
+	if e := corepin.Before(ctx, "realm", candidate); e != nil {
+		return "", e
 	}
 	apply := func() error {
 		activation, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)

@@ -231,3 +231,23 @@ func syncPorts(ctx context.Context, ctl service.Controller) {
 func fragmentPath(tag string) string {
 	return filepath.Join(fragmentDir, "10-in-"+tag+".json")
 }
+
+// UnlockChannel returns to stable releases without turning on unattended updates.
+func UnlockChannel(ctx context.Context) error {
+	lease, e := acquire(ctx)
+	if e != nil {
+		return e
+	}
+	defer lease.Close()
+	v, e := state()
+	if e != nil || v["XRAY_CHANNEL"] != "pin" {
+		return e
+	}
+	v["XRAY_CHANNEL"] = "stable"
+	delete(v, "XRAY_PIN_VERSION")
+	ch, e := stageEnv(StatePath, v)
+	if e != nil {
+		return e
+	}
+	return ch.write(ch.after)
+}

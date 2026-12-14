@@ -122,6 +122,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "core":
+		if err := coreCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case "uninstall-script":
 		_, code := handleUninstallScript(rest, opts, loc, stdout, stderr)
 		return code

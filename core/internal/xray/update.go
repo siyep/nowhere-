@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,10 @@ func LatestVersion(ctx context.Context, channel string) (string, error) {
 }
 
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
+	if corepin.Pinned("xray") {
+		return "", nil
+	}
+
 	return install(ctx, ctl, InstallOptions{}, true)
 }
 
@@ -171,6 +176,9 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		if err := validateConfig(ctx, ctl, candidate, work); err != nil {
 			return "", err
 		}
+	}
+	if e := corepin.Before(ctx, "xray", candidate); e != nil {
+		return "", e
 	}
 	managed := ctl.Init != "none"
 	running := inUse && managed && (ctl.Control(ctx, "is-active", unit) == nil || ctl.Control(ctx, "is-enabled", unit) == nil)

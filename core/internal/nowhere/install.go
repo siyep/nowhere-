@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"maps"
 	"os"
 	"os/exec"
@@ -244,6 +245,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		}
 	}
 	if candidate != "" {
+		if e := corepin.Before(ctx, "nowhere", candidate); e != nil {
+			return "", e
+		}
 		paths = append(paths, binary, binary+".previous", versionPath, previousVersionPath)
 	}
 	saved, err := snapshot(paths)
