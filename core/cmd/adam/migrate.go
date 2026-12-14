@@ -166,6 +166,36 @@ func rebind(root, ip, local, iface string) error {
 
 // Backups contain configuration only. The installers select the destination architecture.
 func provisionMissing(ctx context.Context, ctl service.Controller, exe string, names []string) error {
+	err := installMissing("/", names, func(name, tag string) error {
+		var e error
+		switch name {
+		case "xray":
+			_, e = xray.Install(ctx, ctl, xray.InstallOptions{Reinstall: true})
+		case "realm":
+			_, e = realm.Install(ctx, ctl, tag, true, nil)
+		case "snell":
+			_, e = snell.Install(ctx, ctl, tag, snell.Config{}, nil, snell.InstallUI{})
+		case "nowhere":
+			if nowhere.Role() == "" {
+				return nil
+			}
+			if tag == "" {
+				tag = TargetNWVersion
+			}
+			_, _, e = nowhere.Update(ctx, ctl, nowhere.InstallOptions{Adam: exe, Tag: tag, SyncPorts: true}, nil)
+		}
+		return e
+	})
+	if err != nil {
+		return err
+	}
+	reg := ports.Collect(ports.Discover(ctx, ""))
+	return errors.Join(reg.Reserve(), reg.SyncActiveFirewall(ctx))
+}
+
+// Derive the install plan solely from configuration members. No executable
+// path, release URL or source architecture is taken from the backup.
+func installMissing(root string, names []string, install func(string, string) error) error {
 	for _, name := range []string{"xray", "realm", "snell", "nowhere"} {
 		p := corepin.Paths(name)
 		present := false
@@ -178,7 +208,7 @@ func provisionMissing(ctx context.Context, ctl service.Controller, exe string, n
 		if !present {
 			continue
 		}
-		if info, e := os.Lstat(p.Bin); e == nil {
+		if info, e := os.Lstat(filepath.Join(root, p.Bin)); e == nil {
 			if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 				return fmt.Errorf("invalid local %s executable", name)
 			}
@@ -186,31 +216,14 @@ func provisionMissing(ctx context.Context, ctl service.Controller, exe string, n
 		} else if !os.IsNotExist(e) {
 			return e
 		}
-		b, _ := os.ReadFile(p.Dir + "/version.txt")
+		b, _ := os.ReadFile(filepath.Join(root, p.Dir, "version.txt"))
 		tag := strings.TrimSpace(string(b))
-		var e error
-		switch name {
-		case "xray":
-			_, e = xray.Install(ctx, ctl, xray.InstallOptions{Reinstall: true})
-		case "realm":
-			_, e = realm.Install(ctx, ctl, tag, true, nil)
-		case "snell":
-			_, e = snell.Install(ctx, ctl, tag, snell.Config{}, nil, snell.InstallUI{})
-		case "nowhere":
-			if nowhere.Role() == "" {
-				continue
-			}
-			if tag == "" {
-				tag = TargetNWVersion
-			}
-			_, _, e = nowhere.Update(ctx, ctl, nowhere.InstallOptions{Adam: exe, Tag: tag, SyncPorts: true}, nil)
-		}
+		e := install(name, tag)
 		if e != nil {
 			return fmt.Errorf("restore %s: %w", name, e)
 		}
 	}
-	reg := ports.Collect(ports.Discover(ctx, ""))
-	return errors.Join(reg.Reserve(), reg.SyncActiveFirewall(ctx))
+	return nil
 }
 
 // Only local bind fields may change. Never rewrite upstream addresses, TLS

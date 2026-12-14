@@ -98,3 +98,18 @@ func TestRestoreSSHAndArchiveScope(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestMissingCoresUseDestinationInstallers(t *testing.T) {
+	root := t.TempDir()
+	names := []string{"etc/adam-xray/nodes/a.env", "etc/adam-xray/conf.d/00-base.json", "etc/adam-realm/rules/r.env", "etc/snell/snell-server.conf", "etc/nowhere/role", "opt/adam-xray/xray-linux-amd64"}
+	var got []string
+	install := func(name, tag string) error { got = append(got, name); return nil }
+	if e := installMissing(root, names, install); e != nil || strings.Join(got, ",") != "xray,realm,snell,nowhere" {
+		t.Fatal(got, e)
+	}
+	os.MkdirAll(root+"/opt/adam-xray", 0700)
+	os.WriteFile(root+"/opt/adam-xray/xray", []byte("native fixture"), 0700)
+	got = nil
+	if e := installMissing(root, names, install); e != nil || strings.Join(got, ",") != "realm,snell,nowhere" {
+		t.Fatal(got, e)
+	}
+}
