@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	CoreVersion     = "9.3-core"
+	CoreVersion     = "9.4-core"
 	TargetNWVersion = "v3.6.1"
 )
 
