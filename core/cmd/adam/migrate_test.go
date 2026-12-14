@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/config"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,6 +36,65 @@ func TestMigrationArchive(t *testing.T) {
 		t.Fatal(e, v)
 	}
 	if _, e = os.Stat(src + "/etc/adam-xray/adam-xray.env"); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestMigrationBindings(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"etc/adam-xray/conf.d/10-in-a.json": `{"inbounds":[{"listen":"192.0.2.1","streamSettings":{"sockopt":{"interface":"eth0"}}},{"listen":"127.0.0.1"}],"outbounds":[{"sendThrough":"192.0.2.1","settings":{"address":"192.0.2.1"}}]}`,
+		"etc/adam-realm/config.toml":        "listen = \"192.0.2.1:123\"\nremote = \"192.0.2.1:321\"\ninterface = \"eth0\"\n",
+		"etc/snell/snell-server.conf":       "listen = 192.0.2.1:123\negress-interface = eth0\npsk = unchanged\n",
+	}
+	for name, data := range files {
+		path := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(path), 0700)
+		os.WriteFile(path, []byte(data), 0600)
+	}
+	if e := rebind(root, "203.0.113.1", "10.0.0.2", "ens3"); e != nil {
+		t.Fatal(e)
+	}
+	for name := range files {
+		b, e := os.ReadFile(filepath.Join(root, name))
+		if e != nil || !strings.Contains(string(b), "ens3") || !strings.Contains(string(b), "10.0.0.2") {
+			t.Fatal(name, e)
+		}
+		if strings.HasSuffix(name, "json") && (!strings.Contains(string(b), "127.0.0.1") || !strings.Contains(string(b), "192.0.2.1")) {
+			t.Fatal("rewrote peer")
+		}
+	}
+}
+func TestRestoreSSHAndArchiveScope(t *testing.T) {
+	ctx := context.Background()
+	sentinel := errors.New("simulated firewall failure")
+	if e := guardSSH(ctx, []int{22}, func(_ context.Context, r ports.Registry) error {
+		plan, e := r.BuildSyncCommands("ufw")
+		if e != nil || len(plan) != 1 || plan[0][2] != "22/tcp" {
+			t.Fatal(plan, e)
+		}
+		return sentinel
+	}); !errors.Is(e, sentinel) {
+		t.Fatal("unsafe continuation")
+	}
+	src := t.TempDir()
+	for _, p := range []string{"etc/adam-xray/adam-xray.env", "etc/ssh/sshd_config", "etc/iptables/rules.v4", "opt/adam-xray/xray", "usr/local/bin/snell-server", "etc/adam-xray/xray"} {
+		path := filepath.Join(src, p)
+		os.MkdirAll(filepath.Dir(path), 0700)
+		os.WriteFile(path, []byte("A=\"keep\"\n"), 0600)
+	}
+	a, e := backup.Create(src, t.TempDir(), "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	dst := t.TempDir()
+	if e = backup.RestoreValidated(a, dst, func(names []string) error {
+		for _, name := range names {
+			if name != "etc/adam-xray/adam-xray.env" {
+				t.Fatal(name)
+			}
+		}
+		return nil
+	}); e != nil {
 		t.Fatal(e)
 	}
 }

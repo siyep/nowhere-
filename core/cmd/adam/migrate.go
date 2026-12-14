@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/siyep/nowhere-/core/internal/backup"
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -59,6 +64,10 @@ func migratedArchive(dir, work, ip string) (string, error) {
 	if e = backup.ExtractValidated(work, root); e != nil {
 		return "", e
 	}
+	// A source SSH jail cannot describe SSH on the destination.
+	if e := os.Remove(filepath.Join(root, "etc/fail2ban/jail.d/adam-sshd.local")); e != nil && !os.IsNotExist(e) {
+		return "", e
+	}
 	local, iface := localRoute(addr)
 	if e = rebind(root, addr.String(), local, iface); e != nil {
 		return "", e
@@ -91,19 +100,22 @@ func rebind(root, ip, local, iface string) error {
 		default:
 			return nil
 		}
+		if strings.HasPrefix(rel, "etc/adam-xray/") && strings.HasSuffix(p, ".json") {
+			return rewriteBindings(p, local, iface)
+		}
 		if strings.HasPrefix(rel, "etc/snell/") && strings.HasSuffix(p, ".conf") {
 			b, e := os.ReadFile(p)
 			if e != nil {
 				return e
 			}
-			re := regexp.MustCompile("(?m)^[ \\t]*egress-interface[ \\t]*=.*$")
-			if !re.Match(b) {
-				return nil
+			return rewriteLocalConfig(p, b, local, iface)
+		}
+		if strings.HasPrefix(rel, "etc/adam-realm/") && strings.HasSuffix(p, ".toml") {
+			b, e := os.ReadFile(p)
+			if e != nil {
+				return e
 			}
-			if iface == "" {
-				return errors.New("cannot detect egress interface")
-			}
-			return os.WriteFile(p, re.ReplaceAllLiteral(b, []byte("egress-interface = "+iface)), 0600)
+			return rewriteLocalConfig(p, b, local, iface)
 		}
 		if !strings.HasSuffix(p, ".env") || !regexp.MustCompile("^etc/(nowhere|snell|adam-realm|adam-xray)/").MatchString(rel) {
 			return nil
@@ -124,7 +136,7 @@ func rebind(root, ip, local, iface string) error {
 				if old[v] {
 					next = ip
 				}
-			case "RULE_LIP", "RULE_THROUGH":
+			case "RULE_LIP", "RULE_THROUGH", "FWD_LIP", "N_LISTEN", "N_LIP", "XRAY_LISTEN":
 				if a, e := netip.ParseAddr(strings.Trim(v, "[]")); e == nil && a.IsGlobalUnicast() {
 					next = local
 				}
@@ -166,8 +178,13 @@ func provisionMissing(ctx context.Context, ctl service.Controller, exe string, n
 		if !present {
 			continue
 		}
-		if _, e := os.Stat(p.Bin); !os.IsNotExist(e) {
+		if info, e := os.Lstat(p.Bin); e == nil {
+			if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+				return fmt.Errorf("invalid local %s executable", name)
+			}
 			continue
+		} else if !os.IsNotExist(e) {
+			return e
 		}
 		b, _ := os.ReadFile(p.Dir + "/version.txt")
 		tag := strings.TrimSpace(string(b))
@@ -194,4 +211,161 @@ func provisionMissing(ctx context.Context, ctl service.Controller, exe string, n
 	}
 	reg := ports.Collect(ports.Discover(ctx, ""))
 	return errors.Join(reg.Reserve(), reg.SyncActiveFirewall(ctx))
+}
+
+// Only local bind fields may change. Never rewrite upstream addresses, TLS
+// names, REALITY destinations or private loopback/abstract listeners.
+func bindAddress(v, local string) string {
+	a, e := netip.ParseAddr(strings.Trim(v, "[]"))
+	if e != nil || !a.IsGlobalUnicast() {
+		return v
+	}
+	return local
+}
+func rewriteBindings(path, local, iface string) error {
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return e
+	}
+	var doc map[string]any
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	if e = d.Decode(&doc); e != nil {
+		// Some private state files contain arrays rather than Xray configuration.
+		if json.Valid(b) {
+			return nil
+		}
+		return e
+	}
+	if !json.Valid(b) {
+		return errors.New("invalid Xray document")
+	}
+	changed := false
+	for _, key := range []string{"inbounds", "outbounds"} {
+		entries, _ := doc[key].([]any)
+		for _, entry := range entries {
+			item, _ := entry.(map[string]any)
+			field := "listen"
+			if key == "outbounds" {
+				field = "sendThrough"
+			}
+			if v, ok := item[field].(string); ok {
+				next := bindAddress(v, local)
+				if next != v {
+					if next == "" {
+						return errors.New("no destination bind address")
+					}
+					item[field] = next
+					changed = true
+				}
+			}
+			stream, _ := item["streamSettings"].(map[string]any)
+			sock, _ := stream["sockopt"].(map[string]any)
+			if v, _ := sock["interface"].(string); v != "" && v != "lo" && v != iface {
+				if iface == "" {
+					return errors.New("no destination interface")
+				}
+				sock["interface"] = iface
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	b, e = json.MarshalIndent(doc, "", "  ")
+	if e != nil {
+		return e
+	}
+	return os.WriteFile(path, b, 0600)
+}
+func rewriteLocalConfig(path string, b []byte, local, iface string) error {
+	lines := strings.Split(string(b), "\n")
+	changed := false
+	for i, line := range lines {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		raw := strings.TrimSpace(value)
+		v := strings.Trim(raw, "\"")
+		next := v
+		switch strings.TrimSpace(key) {
+		case "egress-interface", "listen_interface", "interface":
+			if v != "" && v != "lo" {
+				next = iface
+			}
+		case "through":
+			next = bindAddress(v, local)
+		case "listen":
+			host, port, e := net.SplitHostPort(v)
+			if e != nil {
+				continue
+			}
+			if bindAddress(host, local) != host {
+				if local == "" {
+					return errors.New("cannot resolve destination listen address")
+				}
+				next = net.JoinHostPort(local, port)
+			}
+		default:
+			continue
+		}
+		if next == v {
+			continue
+		}
+		if next == "" {
+			return errors.New("cannot resolve destination interface")
+		}
+		if strings.HasPrefix(raw, "\"") {
+			next = strconv.Quote(next)
+		}
+		lines[i] = key + "= " + next
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600)
+}
+
+// Only add destination SSH rules. Never load source firewall tables or
+// close an SSH port on failure, even if provisioning fails partway through.
+func guardSSH(ctx context.Context, ssh []int, sync func(context.Context, ports.Registry) error) error {
+	if len(ssh) == 0 {
+		return errors.New("cannot determine destination SSH port")
+	}
+	for _, port := range ssh {
+		if port < 1 || port > 65535 {
+			return errors.New("invalid destination SSH port")
+		}
+	}
+	return sync(ctx, ports.Collect(ports.Paths{SSHPorts: ssh}))
+}
+func protectRestore(ctx context.Context, work string, ssh []int) error {
+
+	dir, e := os.MkdirTemp("", "adam-bind-check-*")
+	if e != nil {
+		return e
+	}
+	defer os.RemoveAll(dir)
+	if e = backup.ExtractValidated(work, dir); e != nil {
+		return e
+	}
+	paths := ports.Paths{NowhereEnv: dir + "/etc/nowhere/nowhere.env", SnellConf: dir + "/etc/snell/snell-server.conf", SnellPortDir: dir + "/etc/snell/ports", XrayNodes: dir + "/etc/adam-xray/nodes", XrayForwards: dir + "/etc/adam-xray/forward", RealmRules: dir + "/etc/adam-realm/rules", CaddySites: dir + "/etc/adam-caddy/sites"}
+	for _, l := range ports.CollectListeners(paths).Entries {
+		if l.Service != "ssh" && l.Proto == "tcp" && slices.Contains(ssh, l.Port) {
+			return fmt.Errorf("restore would occupy SSH port %d", l.Port)
+		}
+	}
+	return guardSSH(ctx, ssh, syncSSH)
+}
+func syncSSH(ctx context.Context, r ports.Registry) error { return r.SyncActiveFirewall(ctx) }
+func recoverSSH(ctx context.Context, ssh []int, err error) error {
+	if err == nil || len(ssh) == 0 {
+		return err
+	}
+	fix, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	return errors.Join(err, guardSSH(fix, ssh, syncSSH))
 }

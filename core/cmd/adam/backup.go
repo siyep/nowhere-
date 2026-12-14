@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -306,10 +307,22 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	manager := maintenanceManager(executable, stdout, stderr, progress)
 	cancelled := errors.New("restore cancelled")
 	var members []string
+	var ssh []int
+	protect := func() error {
+		if !opts.migrating && !opts.remoteRestore {
+			return nil
+		}
+		detected := ports.SSHPorts(ctx, "")
+		if err := protectRestore(ctx, work, detected); err != nil {
+			return err
+		}
+		ssh = detected
+		return nil
+	}
 	err = manager.Restore(ctx, work, func(names []string) error {
 		members = names
 		if opts.remoteRestore || opts.migrating && opts.NonInteractive && opts.AssumeYes {
-			return nil
+			return protect()
 		}
 		for _, name := range names[:min(len(names), 20)] {
 			fmt.Fprintln(stdout, name)
@@ -324,7 +337,7 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 		}
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "y", "yes":
-			return nil
+			return protect()
 		default:
 			return cancelled
 		}
@@ -332,6 +345,7 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	if err == nil && (opts.remoteRestore || opts.migrating) {
 		err = provisionMissing(ctx, manager.Control, executable, members)
 	}
+	err = recoverSSH(ctx, ssh, err)
 	switch {
 	case errors.Is(err, cancelled):
 		fmt.Fprintln(stdout, loc.T("已取消"))
