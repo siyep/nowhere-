@@ -146,7 +146,7 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 4) 脚本更新    更新本脚本（SHA-256 校验）/ 重装快捷命令
 5) 防火墙      ufw / firewalld：安装、放行与删除端口、同步托管端口、启停
 6) Fail2ban    SSH 防爆破：封禁时长、被封 IP、启停
-7) 系统调优    TCP 调优（tcpfit）/ XanMod 内核 / DNS / IPv4·IPv6 优先级 / 禁用 IPv6
+7) 系统调优    TCP 调优（tcpfit）/ XanMod 内核 / DNS / IPv4·IPv6 优先级 / 禁用 IPv6 / SSH 密钥登录
 8) 自动维护    两段式保活 / 自动更新 / 加密备份恢复 / 诊断 / 全局修复 / 告警推送 / 客户端导出
 9) Realm       TCP/UDP/WS/WSS 端口转发、批量建规、TOML 校验、导入导出、一键修复
 10) 域名反代   Caddy 多域名自动 HTTPS 反代与 Cloudflare Tunnel
@@ -175,6 +175,52 @@ adam [--lang zh|en] [--yes] help           # 查看全部子命令
 | 运维与维护 | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]`· `adam restore <文件>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere 快捷命令**：`zt`（状态）· `pz`（配置）· `cxpz`（重新配置）· `cq`（重启）
+
+### Xray 节点安装与凭证迁移
+
+迁移单个 VLESS 或 SS2022 客户端时，可选 Xray 菜单的导入项，也可给 `add`、`edit`、`import` 传 JSON 来源。已有节点不自动迁移。支持权限 0600 的文件、标准输入（`-`）、`env:变量名`、`node:标签`、Xray 入站配置及 Adam 备份。用 `--source-tag` 选择一个入站。不要把私钥或密码写入命令行。
+
+```console
+adam --non-interactive xray import --credentials /root/node.json --tag migrated
+adam xray add --type vision --credentials - --tag west --port 9443
+adam xray edit west --credentials node:old --port 8443
+adam xray import --credentials backup:/root/adam-backup.tgz --source-tag old --tag restored
+```
+
+部分 JSON 可包含 `type`、`port`、`uuid`、`privateKey`（32 字节，无填充 base64url）、`shortIds`（偶数位十六进制字符串数组，每个最多 16 位）、`dest`（host:port）、`serverNames`（数组）或 SS2022 的 `method` 和 `password`（base64）。支持 `--uuid`、`--short-ids`、`--server-names`、`--dest`、`--port` 覆盖。公钥在本地推导，新建只生成缺失的密钥，编辑保留未指定凭证，沿用加锁、端口检查与防火墙同步。传输与证书参数另行指定。加密备份请先在安全环境中解密。
+
+输入 REALITY 伪装 SNI 或目标时会检查 Cloudflare 别名、地址段、AS13335（通过 Team Cymru DNS）和 HTTPS 响应头。命中后可换域名或输入 0 取消。CLI 默认拒绝，需显式传入 `--allow-cloudflare` 才能覆盖。Cloudflare 目标可能被滥用为公共中转。DNS 变化、共享网络、查询受阻、响应头被隐藏都可能导致误判或漏判。
+
+### 自动化与 Realm 中转
+
+`adam status --json` 与 `adam doctor --json` 输出无凭证监控数据，结构版本为 `schema_version: 1`。诊断检查已配置 REALITY 目标的 TLS 1.3、HTTP/2、证书、重定向和握手耗时。仅手动运行 `adam doctor --nearby` 时额外检查目标域名的公网 DNS 解析地址（串行，最多 3 个，间隔 1 秒），不扫描网段。`adam realm doctor` 检查已启用的 TCP 后端并报告连接 RTT，不据此推断 UDP 可达性。
+
+```console
+adam --non-interactive realm add --listen 0.0.0.0:8443 --remote backend.example.org:443 --through 192.0.2.10 --send-proxy-version 2
+adam export --format mihomo --raw --override-addr relay.example.org:8443
+```
+
+`--through` 填本机源 IP。仅在后端支持时开启 PROXY v1/v2。导出覆盖主连接地址和端口，保留 SNI 与独立下载入口。**导出含凭证**，通过 SSH 收集的结果须妥善保管。原始格式分别为 Mihomo YAML 列表项、Surge 代理行、singbox JSON 数组，仅包含客户端支持的类型。
+
+### 服务端出站路由
+
+```console
+adam xray outbound add --name home --domains example.org,geosite:youtube --file /root/upstream.json
+adam xray outbound edit --name home --domains all --failure closed
+adam xray outbound list
+adam xray outbound doctor
+adam xray outbound remove --name home
+```
+
+配置文件使用 0600 权限，或通过 `--file -` 读取。结构示例为 `{"protocol":"socks","address":"PUBLIC_IP","port":1080,"user":"USER","password":"PASSWORD"}`。使用独立上游的公网 IP，不能指向本机。支持 SOCKS5（`socks`）、HTTP（`http`）、自有 `vless` 节点（`uuid`、`sni`，REALITY 可加 `publicKey`、`shortId`），以及一个 `wireguard`/WARP 对端（`secretKey`、`publicKey`、`local` CIDR 数组，可选三字节 `reserved`）。明文上游仅用于可信网络。
+
+私网和大陆拦截规则优先。按域名分流要求域名可见，未匹配流量默认直连，可用 `all` 兜底。已匹配流量默认故障断开。**`--failure direct` 在 Xray 健康探测判定故障时可能暴露本机 IP**。配置出站后会阻止客户端的 53/853 端口请求，域名交给上游解析，WireGuard 通过隧道使用 1.1.1.1。客户端本地 DNS 和 DoH 需另行管理。诊断通过各自独立的出站访问 api.ipify.org。删除规则后可能恢复直连。
+
+### 调优中的 SSH 密钥登录
+
+`adam --non-interactive --yes tune ssh --port 2222 --key-file /root/admin.pub` 支持公钥文件或标准输入（`-`），菜单支持直接粘贴 OpenSSH 公钥。支持 Ed25519、ECDSA P-256/384/521、RSA（低于 3072 位会警告）和系统 OpenSSH 支持的安全密钥。
+
+**保留当前会话和救援控制台**，先在云安全组开放新端口。Adam 备份配置与 root 公钥，放行活动防火墙，处理 SELinux 端口标签（需 semanage），校验 SSH 配置并验证新端口监听后再禁用密码与交互认证。策略置于 Include 和 cloud-init 设置之前。有效配置冲突或使用 socket 激活时会中止，变更失败自动回滚。请另开终端验证 root 密钥登录后再关闭旧会话。本地握手无法确认云安全组是否放行或私钥是否匹配。
 
 ### REALITY 可选服务器认证
 

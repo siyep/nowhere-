@@ -149,7 +149,7 @@ The following describes the published v8.9 release.
 4) Script      Update this script (SHA-256 verified) / reinstall shortcuts
 5) Firewall    ufw / firewalld: install, allow and remove ports, sync managed ports, enable / disable
 6) Fail2ban    SSH brute-force protection: ban time, banned IPs, enable / disable
-7) Tuning      TCP tuning (tcpfit) / XanMod kernel / DNS / IPv4·IPv6 priority / disable IPv6
+7) Tuning      TCP tuning (tcpfit) / XanMod kernel / DNS / IPv4·IPv6 priority / disable IPv6 / SSH key login
 8) Maintenance Two-stage watchdog / auto-updates / encrypted backup & restore / doctor / repair-all / notify / export
 9) Realm       TCP/UDP/WS/WSS port forwarding, batch rules, TOML validation, export/import, repair
 10) Proxy      Domain reverse proxy (Caddy auto-HTTPS multi-site & Cloudflare Tunnel)
@@ -178,6 +178,52 @@ adam [--lang zh|en] [--yes] help           # list every subcommand
 | Ops & Maintenance | `adam repair` · `adam doctor [--json]` · `adam notify` · `adam export mihomo\|singbox\|surge` · `adam backup [--encrypt]` · `adam restore <file>` · `adam update-script` · `adam lang [zh\|en]` |
 
 **Nowhere shortcuts**: `zt` (status) · `pz` (config) · `cxpz` (reconfigure) · `cq` (restart)
+
+### Installing and migrating Xray nodes
+
+For one VLESS or SS2022 client, use the Xray import menu or pass a JSON source to `add`, `edit` or `import`. Existing nodes stay unchanged until edited. Use a private file (0600), stdin (`-`), `env:VARIABLE`, `node:TAG`, a single Xray inbound or an Adam backup. Select one inbound with `--source-tag`. Never put a private key or password on the command line.
+
+```console
+adam --non-interactive xray import --credentials /root/node.json --tag migrated
+adam xray add --type vision --credentials - --tag west --port 9443
+adam xray edit west --credentials node:old --port 8443
+adam xray import --credentials backup:/root/adam-backup.tgz --source-tag old --tag restored
+```
+
+A partial JSON object accepts `type`, `port`, `uuid`, `privateKey` (32 bytes, unpadded base64url), `shortIds` (array of even-length hex strings up to 16 digits), `dest` (host:port), `serverNames` (array), or SS2022 `method` and `password` (base64). CLI overrides include `--uuid`, `--short-ids`, `--server-names`, `--dest` and `--port`. Public keys are derived locally. Add generates missing keys. Edit retains unspecified credentials. Use the normal locked port checks and firewall sync. Supply transport and certificate options separately. Decrypt encrypted backups privately before selecting a node.
+
+When entering a REALITY SNI or destination, Adam checks Cloudflare aliases, address ranges, AS13335 via Team Cymru DNS, and HTTPS headers. On a match, enter another name or cancel with 0. CLI requests fail unless you explicitly specify `--allow-cloudflare`. A Cloudflare target can expose a public relay. DNS changes, shared networks, blocked lookups and masked headers can cause false positives or missed detections.
+
+### Automation and Realm relays
+
+`adam status --json` and `adam doctor --json` return credential-free monitoring data with `schema_version: 1`. Doctor checks configured REALITY targets for TLS 1.3, HTTP/2, certificate validity, redirects and handshake latency. Only `adam doctor --nearby` tries additional public DNS answers for configured targets (serial, at most three, one second apart). No address range is scanned. `adam realm doctor` checks enabled TCP backends and reports connection RTT. UDP reachability is not inferred from TCP.
+
+```console
+adam --non-interactive realm add --listen 0.0.0.0:8443 --remote backend.example.org:443 --through 192.0.2.10 --send-proxy-version 2
+adam export --format mihomo --raw --override-addr relay.example.org:8443
+```
+
+Use a local source IP for `--through`. Enable PROXY v1/v2 only if the backend accepts it. The override replaces the primary endpoint, retaining SNI and separate download settings. **Exports contain credentials.** Keep SSH-collected output private. Raw Mihomo gives YAML list entries, Surge gives proxy lines and singbox gives a JSON array. Only supported node types are included.
+
+### Server outbound routes
+
+```console
+adam xray outbound add --name home --domains example.org,geosite:youtube --file /root/upstream.json
+adam xray outbound edit --name home --domains all --failure closed
+adam xray outbound list
+adam xray outbound doctor
+adam xray outbound remove --name home
+```
+
+Use a 0600 JSON file or `--file -`. Example shape: `{"protocol":"socks","address":"PUBLIC_IP","port":1080,"user":"USER","password":"PASSWORD"}`. Use a distinct public upstream IP, never this host. Supported profiles include SOCKS5 (`socks`), HTTP (`http`), own `vless` nodes (`uuid`, `sni`, optionally REALITY `publicKey` and `shortId`), and one `wireguard`/WARP peer (`secretKey`, `publicKey`, `local` CIDR array, optional three-byte `reserved`). Protect unencrypted upstream connections with a trusted network.
+
+Private-network and China block rules precede exit rules. Domain rules require a visible domain. Unmatched traffic stays direct unless covered by `all`. Matched traffic fails closed by default. **`--failure direct` can expose the server IP** when Xray's observatory detects failure. While routes exist, client DNS ports 53/853 are blocked, proxy domains are passed upstream, and WireGuard DNS uses 1.1.1.1 through the tunnel. Client-side DNS and DoH need separate controls. Doctor checks each upstream in isolation against api.ipify.org. Removal may restore direct access.
+
+### SSH key login in Tuning
+
+`adam --non-interactive --yes tune ssh --port 2222 --key-file /root/admin.pub` accepts a public key file or stdin (`-`). The tuning menu accepts a pasted OpenSSH public key. Supported types include Ed25519, ECDSA P-256/384/521, RSA (warning below 3072 bits) and OpenSSH security keys supported by the host.
+
+**Keep your session and recovery console open.** Allow the new port in the cloud firewall first. Adam backs up the configuration and root keys, opens active firewall backends, handles SELinux port labels (requires semanage), validates the SSH configuration and checks the new listener before disabling password and interactive authentication. The policy precedes Include/cloud-init settings. Conflicting effective settings and socket activation stop the operation. Failed changes roll back. Verify root key login from another terminal before closing the old session. A local SSH banner cannot verify cloud firewall rules or ownership of the private key.
 
 ### Optional REALITY server authentication
 
