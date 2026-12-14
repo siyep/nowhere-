@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +54,7 @@ func TestGlobalOptionRouting(t *testing.T) {
 		}
 	}
 	text := string(input)
-	if strings.Count(text, "adam-direct-udp") != 1 || strings.Index(text, "exit-home:") > strings.Index(text, "adam-direct-udp") || strings.Count(text, "fragment") != 1 {
+	if strings.Count(text, "adam-direct-udp") != 1 || strings.Index(text, "exit-home:") > strings.Index(text, "adam-direct-udp") || strings.Count(text, `"fragment"`) != 1 {
 		t.Fatal(text)
 	}
 	o.Mux = 2
@@ -77,5 +78,44 @@ func TestOptionsOmitDisableRemove(t *testing.T) {
 	}
 	if reset, e := mergeOptions(b, []byte("{}")); e != nil || reset != nil {
 		t.Fatal("not reset")
+	}
+}
+
+func TestProtocolScopedDirectRoutes(t *testing.T) {
+	b := []byte(`{"routing":{"rules":[{"outboundTag":"block","domain":["geosite:cn"]},{"outboundTag":"exit-test:","domain":["domain:example.org"]},{"network":"tcp,udp","outboundTag":"direct"}]},"outbounds":[{"tag":"direct","protocol":"freedom"},{"tag":"block","protocol":"blackhole"},{"tag":"exit-test:","protocol":"vless","streamSettings":{"realitySettings":{}}},{"tag":"vision","protocol":"vless","settings":{"flow":"xtls-rprx-vision-udp443"}}]}`)
+	o, _ := parseOptions([]byte(`{"fragment":true,"noise":true,"sockopt":{"tcpFastOpen":true}}`))
+	for range 2 {
+		var e error
+		b, e = o.base(b, true)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	var d object
+	if e := json.Unmarshal(b, &d); e != nil {
+		t.Fatal(e)
+	}
+	rules := d["routing"].(object)["rules"].([]any)
+	if len(rules) != 5 || len(d["outbounds"].([]any)) != 6 {
+		t.Fatal(string(b))
+	}
+	for i, tag := range []string{"block", "exit-test:", "adam-fragment", "adam-noise", "direct"} {
+		r := rules[i].(object)
+		if r["outboundTag"] != tag || i == 2 && r["network"] != "tcp" || i == 3 && r["network"] != "udp" {
+			t.Fatal(r)
+		}
+	}
+	for _, v := range d["outbounds"].([]any)[4:] {
+		if v.(object)["streamSettings"] != nil {
+			t.Fatal("sockopt leaked")
+		}
+	}
+	o.Mux = 2
+	if _, e := o.base(b, true); e == nil {
+		t.Fatal("mux enabled for incompatible outbounds")
+	}
+	reset, e := (options{}).base(b, true)
+	if e != nil || strings.Contains(string(reset), "adam-") {
+		t.Fatal("stale derived route")
 	}
 }

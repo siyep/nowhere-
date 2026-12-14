@@ -100,24 +100,49 @@ func (o options) base(b []byte, exits bool) ([]byte, error) {
 	}
 	// Let explicit routes (including cnblock and residential exits) win.
 	rules := routing["rules"].([]any)
-	rules = slices.DeleteFunc(rules, func(v any) bool { return v.(object)["ruleTag"] == "adam-direct-udp" })
-	if o.UDP != nil && !*o.UDP {
-		at := len(rules)
-		if at > 0 {
-			last := rules[at-1].(object)
-			if last["network"] == "tcp,udp" && last["outboundTag"] == "direct" {
+	managed := func(v any) bool { return v == "adam-fragment" || v == "adam-noise" }
+	rules = slices.DeleteFunc(rules, func(v any) bool { tag := v.(object)["ruleTag"]; return managed(tag) || tag == "adam-direct-udp" })
+	outs := slices.DeleteFunc(doc["outbounds"].([]any), func(v any) bool { return managed(v.(object)["tag"]) })
+	at := len(rules)
+	direct := true
+	if at > 0 {
+		last := rules[at-1].(object)
+		if last["network"] == "tcp,udp" {
+			direct = last["outboundTag"] == "direct"
+			if direct {
 				at--
 			}
 		}
-		rules = slices.Insert(rules, at, any(object{"ruleTag": "adam-direct-udp", "type": "field", "network": "udp", "outboundTag": "block"}))
 	}
-	routing["rules"] = rules
+	var added []any
+	route := func(tag, network string, settings object) {
+		target := tag
+		if settings == nil {
+			target = "block"
+		} else {
+			outs = append(outs, object{"tag": tag, "protocol": "freedom", "settings": settings})
+		}
+		added = append(added, object{"ruleTag": tag, "type": "field", "network": network, "outboundTag": target})
+	}
+	// An all-traffic residential exit has no direct fallback to customize.
+	if direct {
+		if o.Fragment {
+			route("adam-fragment", "tcp", object{"fragment": object{"packets": "tlshello", "length": "100-200", "interval": "10-20"}})
+		}
+		if o.UDP != nil && !*o.UDP {
+			route("adam-direct-udp", "udp", nil)
+		} else if o.Noise {
+			route("adam-noise", "udp", object{"noises": []object{{"type": "rand", "packet": "10-20", "delay": "10-20", "applyTo": "ip"}}})
+		}
+	}
+	routing["rules"] = slices.Insert(rules, at, added...)
+	doc["outbounds"] = outs
 	mux := false
 	for _, item := range doc["outbounds"].([]any) {
 		out := item.(object)
 		if out["protocol"] == "vless" && o.Mux > 0 {
 			st, _ := out["streamSettings"].(object)
-			if st["security"] == "reality" || visionFlow(out["settings"]) {
+			if _, reality := st["realitySettings"]; reality || st["security"] == "reality" || visionFlow(out["settings"]) {
 				continue
 			}
 			out["mux"] = object{"enabled": true, "concurrency": o.Mux}
@@ -125,16 +150,6 @@ func (o options) base(b []byte, exits bool) ([]byte, error) {
 		}
 		if out["protocol"] != "freedom" || out["tag"] != "direct" {
 			continue
-		}
-		settings := object{}
-		if o.Fragment {
-			settings["fragment"] = object{"packets": "tlshello", "length": "100-200", "interval": "10-20"}
-		}
-		if o.Noise {
-			settings["noises"] = []object{{"type": "rand", "packet": "10-20", "delay": "10-20", "applyTo": "ip"}}
-		}
-		if len(settings) > 0 {
-			out["settings"] = settings
 		}
 		if o.Socket != nil {
 			out["streamSettings"] = object{"sockopt": o.Socket}
