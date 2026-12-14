@@ -364,6 +364,9 @@ func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Rel
 	if err != nil {
 		return "", nil, err
 	}
+	if e := corepin.Verify(ctx, "xray", candidate); e != nil {
+		return "", nil, e
+	}
 	actual, err := binaryVersion(ctx, candidate)
 	if err != nil {
 		return "", nil, err

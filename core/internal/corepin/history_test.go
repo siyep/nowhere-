@@ -1,9 +1,14 @@
 package corepin
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestPair(t *testing.T) {
@@ -45,5 +50,37 @@ func TestPair(t *testing.T) {
 	check("b")
 	if Check([]byte("a"), "bad") == nil {
 		t.Fatal("digest")
+	}
+}
+
+func TestRejectedCandidatesLeaveHistoryUntouched(t *testing.T) {
+	d := t.TempDir()
+	p := Layout{d + "/bin", d + "/etc", d + "/history"}
+	os.WriteFile(p.Bin, []byte("old"), 0700)
+	if _, e := p.snapshot(); e != nil {
+		t.Fatal(e)
+	}
+	before := p.List()
+	for _, hash := range []string{"", "incorrect", strings.Repeat("0", 64)} {
+		if e := p.before(Strict(context.Background(), hash), "snell", p.Bin); e == nil || !strings.Contains(e.Error(), "SHA-256") {
+			t.Fatal(e)
+		}
+		if !slices.Equal(p.List(), before) {
+			t.Fatal("modified history")
+		}
+	}
+}
+func TestObserveDaemon(t *testing.T) {
+	for _, v := range []struct {
+		cmd string
+		ok  bool
+	}{{"false", false}, {"true", false}, {"sleep", true}} {
+		cmd := exec.Command(v.cmd, "2")
+		if e := cmd.Start(); e != nil {
+			t.Fatal(e)
+		}
+		if (observe(context.Background(), cmd, 100*time.Millisecond) == nil) != v.ok {
+			t.Fatal(v.cmd)
+		}
 	}
 }

@@ -122,6 +122,9 @@ func fetchRelease(ctx context.Context, client *netdl.Client, release netdl.Relea
 		asset := "realm-" + arch + "-unknown-linux-" + libc + ".tar.gz"
 		candidate, err := client.FetchBinary(ctx, release, netdl.BinaryAsset{Name: asset, Member: "realm"}, scratch)
 		if err == nil {
+			if e := corepin.Verify(ctx, "realm", candidate); e != nil {
+				return "", e
+			}
 			actual, versionErr := realmVersion(ctx, candidate)
 			switch {
 			case versionErr != nil:

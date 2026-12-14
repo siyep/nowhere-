@@ -227,14 +227,8 @@ func fetch(ctx context.Context, client *netdl.Client, tag, arch, dir string) (st
 	if err := os.Chmod(candidate, 0o755); err != nil {
 		return "", err
 	}
-	if want, strict := corepin.Digest(ctx); strict {
-		b, e := os.ReadFile(candidate)
-		if e != nil {
-			return "", e
-		}
-		if e = corepin.Check(b, want); e != nil {
-			return "", e
-		}
+	if e := corepin.Verify(ctx, "snell", candidate); e != nil {
+		return "", e
 	}
 	actual, err := readVersion(ctx, candidate)
 	if err != nil {

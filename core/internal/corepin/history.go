@@ -60,6 +60,31 @@ func Check(data []byte, want string) error {
 	}
 	return nil
 }
+
+// Verify an operator-supplied ELF digest in addition to the upstream archive
+// hash. Call before version probes and again at the activation boundary.
+func Verify(ctx context.Context, name, path string) error {
+	want, strict := Digest(ctx)
+	if !strict || want == "" && name != "snell" {
+		return nil
+	}
+	if len(want) != 64 {
+		return errors.New("missing or invalid SHA-256")
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, e = io.Copy(h, f); e != nil {
+		return e
+	}
+	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), want) {
+		return errors.New("SHA-256 mismatch")
+	}
+	return nil
+}
 func copyTree(src, dst string) error {
 	st, e := os.Lstat(src)
 	if e != nil {
@@ -218,27 +243,60 @@ func Digest(ctx context.Context) (string, bool) {
 // Cores without a config-test verb are started briefly in a fresh network
 // namespace. Never let a probe open public listeners or contact a peer.
 func smoke(ctx context.Context, bin string, args ...string) error {
+	work, e := os.MkdirTemp("", "adam-probe-*")
+	if e != nil {
+		return e
+	}
+	defer os.RemoveAll(work)
+	if len(args) == 2 && args[0] == "-c" {
+		src := args[1]
+		dst := filepath.Join(work, filepath.Base(src))
+		info, e := os.Lstat(src)
+		if e != nil || !info.Mode().IsRegular() {
+			return errors.New("invalid probe configuration")
+		}
+		if e = copyTree(src, dst); e != nil {
+			return e
+		}
+		args[1] = dst
+	}
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = work
 	cmd.SysProcAttr = &syscall.SysProcAttr{Cloneflags: syscall.CLONE_NEWNET, Pdeathsig: syscall.SIGKILL}
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	if e := cmd.Start(); e != nil {
 		return errors.New("isolated core preflight unavailable (requires Linux network namespace)")
 	}
+	return observe(ctx, cmd, 2*time.Second)
+}
+func observe(ctx context.Context, cmd *exec.Cmd, grace time.Duration) error {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
 	case <-done:
 		return errors.New("candidate exited during isolated configuration test")
-	case <-time.After(1500 * time.Millisecond):
-		_ = cmd.Process.Kill()
+	case <-time.After(grace):
+		if err := cmd.Process.Kill(); err != nil {
+			<-done
+			return errors.New("probe exited before deadline")
+		}
 		<-done
 		return ctx.Err()
 	}
 }
 func Before(ctx context.Context, name, candidate string) error {
-	p := Paths(name)
-	if _, e := os.Stat(p.Bin); os.IsNotExist(e) {
+	return Paths(name).before(ctx, name, candidate)
+}
+func (p Layout) before(ctx context.Context, name, candidate string) error {
+	if e := Verify(ctx, name, candidate); e != nil {
+		return e
+	}
+	info, e := os.Lstat(p.Bin)
+	if os.IsNotExist(e) {
 		return nil
+	}
+	if e != nil || !info.Mode().IsRegular() {
+		return errors.New("invalid live binary")
 	}
 	if _, strict := Digest(ctx); strict {
 		var args [][]string
@@ -271,6 +329,9 @@ func Before(ctx context.Context, name, candidate string) error {
 				return e
 			}
 		}
+	}
+	if e := ctx.Err(); e != nil {
+		return e
 	}
 	if _, e := p.snapshot(); e != nil {
 		return e

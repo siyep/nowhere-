@@ -235,6 +235,9 @@ func verifiedCandidate(ctx context.Context, client *netdl.Client, release netdl.
 	if err != nil {
 		return "", err
 	}
+	if e := corepin.Verify(ctx, "nowhere", candidate); e != nil {
+		return "", e
+	}
 	tag, err := binaryVersion(ctx, candidate)
 	if err != nil {
 		return "", err
