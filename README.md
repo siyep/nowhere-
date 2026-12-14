@@ -87,6 +87,7 @@ adam fleet add --node exit --host exit.example.org --identity /root/.ssh/id_ed25
 adam fleet list
 adam fleet status
 adam fleet doctor
+adam fleet upgrade --canary-only --yes
 adam fleet upgrade --canary --yes
 adam fleet export --out ./new-profiles
 adam fleet backup --config /root/r2.json
@@ -96,11 +97,11 @@ adam fleet restore --node exit --object OBJECT --new-ip 203.0.113.42 --config /r
 adam fleet schedule --hour 3 --config /root/r2.json --yes
 ```
 
-Use `edit` with the same fields as add, or `remove --node NAME`. Canary upgrades Adam on the first inventory node, checks doctor, then continues sequentially until an error. Offline export writes four private profiles, including credentials. The first compatible relay entry supplies the hop for Surge, Mihomo and sing-box. Unsupported chains are omitted. Egern takes direct Shadowsocks and Snell up to v5.
+Use `edit` with the same fields as add, or `remove --node NAME`. Use `--canary-only` to stop after the first node for observation. With `--canary`, every upgrade captures its own baseline and checks doctor before continuing. Errors stop the rollout. Offline export writes four private profiles, including credentials. The first compatible relay entry supplies the hop for Surge, Mihomo and sing-box. Unsupported chains are omitted. Egern takes direct Shadowsocks and Snell up to v5.
 
-The 0600 R2 JSON file holds Account, Bucket, Prefix, Access, Secret, Passphrase (at least 16 bytes) and Keep (default 7 per node). Environment overrides are R2_ACCOUNT_ID, R2_BUCKET, R2_PREFIX, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, ADAM_BACKUP_PASSPHRASE and R2_KEEP. Use absolute paths and a self-contained file for root cron in /etc/cron.d (hour -1 removes the job). Keep a separate copy of the passphrase. AES-256-GCM encryption happens on the primary before uploading. Download decrypts to a new 0600 file. Restore replaces target settings. Local `adam restore FILE --new-ip IP` remaps public IPs and interface bindings and installs missing cores for the target architecture. Use `--non-interactive --yes` only after checking the destination.
+The 0600 R2 JSON file holds Account, Bucket, Prefix, Access, Secret, Passphrase (at least 16 bytes) and Keep (default 7 per node). Environment overrides are R2_ACCOUNT_ID, R2_BUCKET, R2_PREFIX, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, ADAM_BACKUP_PASSPHRASE and R2_KEEP. Use absolute paths and a self-contained file for root cron in /etc/cron.d (hour -1 removes the job). Keep a separate copy of the passphrase. The primary streams version 1 AES-256-GCM frames bound to the source name and object. Unversioned development archives are incompatible. Download decrypts to a new 0600 file. Restore replaces target settings. Local `adam restore FILE --new-ip IP` remaps public IPs and interface bindings and installs missing cores for the target architecture. Use `--non-interactive --yes` only after checking the destination.
 
-**Xray core options.** Replace global settings with `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`. Mux requires a non-Vision VLESS outbound. Managed exit routing retains control of DNS. For an inbound use `adam xray options --tag TAG --json '{"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}}'` or specify inbound sockopt. Use `--reset` instead of JSON to restore defaults. These server settings leave client links unchanged.
+**Xray core options.** Replace global settings with `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`. Mux requires a non-Vision VLESS outbound. Managed exit routing retains control of DNS. Sniffing applies to all nodes. Add `"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}` to the same JSON object. UDP controls default direct traffic only. Residential and CN blocking rules take priority. Use `--reset` to remove global settings. Client links stay unchanged.
 
 ## What's New in v9.3
 

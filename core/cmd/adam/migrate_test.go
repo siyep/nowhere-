@@ -80,7 +80,7 @@ func TestRestoreSSHAndArchiveScope(t *testing.T) {
 	for _, p := range []string{"etc/adam-xray/adam-xray.env", "etc/ssh/sshd_config", "etc/iptables/rules.v4", "opt/adam-xray/xray", "usr/local/bin/snell-server", "etc/adam-xray/xray"} {
 		path := filepath.Join(src, p)
 		os.MkdirAll(filepath.Dir(path), 0700)
-		os.WriteFile(path, []byte("A=\"keep\"\n"), 0600)
+		os.WriteFile(path, []byte("XRAY_PUBLIC_HOST=\"keep\"\n"), 0600)
 	}
 	a, e := backup.Create(src, t.TempDir(), "")
 	if e != nil {
