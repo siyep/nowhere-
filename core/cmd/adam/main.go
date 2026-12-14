@@ -186,6 +186,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			RootPrefix:       os.Getenv("ADAM_ROOT_PREFIX"),
 			InspectListeners: !asJSON,
 		})
+		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			rep.CheckNetwork(slices.Contains(rest, "--nearby"))
+		}
 		if asJSON {
 			js, err := rep.ToJSON()
 			if err != nil {
@@ -200,6 +203,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			guide{stdout, ui, loc}.doctor(rep)
 		} else {
 			printDoctorText(stdout, rep, loc)
+		}
+		for _, d := range rep.Reality {
+			fmt.Fprintf(stdout, "REALITY :%d TLS1.3=%t H2=%t %s=%t HTTP=%d %s=%t %dms alt=%t\n", d.Port, d.TLS13, d.H2, loc.T("证书有效"), d.Valid, d.HTTP, loc.T("重定向"), d.Redirect, d.Millis, d.Alternate)
+		}
+		for _, b := range rep.Realm {
+			fmt.Fprintf(stdout, "Realm :%d TCP=%t RTT=%dms\n", b.Port, b.Reachable, b.RTT)
 		}
 		return 0
 

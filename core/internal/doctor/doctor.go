@@ -3,6 +3,9 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"github.com/siyep/nowhere-/core/internal/realm"
+	"github.com/siyep/nowhere-/core/internal/xray"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,19 +51,21 @@ type ServicesReport struct {
 
 // Report never serializes service configuration, node names or file paths.
 type Report struct {
-	SchemaVersion   int                 `json:"schema_version"`
-	ScriptVersion   string              `json:"script_version"`
-	TargetNWVersion string              `json:"target_nw_version"`
-	Hostname        string              `json:"hostname"`
-	Lang            string              `json:"lang"`
-	NTPSync         string              `json:"ntp_sync"`
-	DiskAvailMB     uint64              `json:"disk_avail_mb"`
-	Firewall        string              `json:"firewall"`
-	Timers          TimersReport        `json:"timers"`
-	Services        ServicesReport      `json:"services"`
-	PermIssueCount  int                 `json:"perm_issue_count"`
-	PermIssues      []string            `json:"-"`
-	Listeners       []ports.Reservation `json:"-"`
+	Reality         []xray.DestinationReport `json:"reality,omitempty"`
+	Realm           []realm.Backend          `json:"realm_backends,omitempty"`
+	SchemaVersion   int                      `json:"schema_version"`
+	ScriptVersion   string                   `json:"script_version"`
+	TargetNWVersion string                   `json:"target_nw_version"`
+	Hostname        string                   `json:"hostname"`
+	Lang            string                   `json:"lang"`
+	NTPSync         string                   `json:"ntp_sync"`
+	DiskAvailMB     uint64                   `json:"disk_avail_mb"`
+	Firewall        string                   `json:"firewall"`
+	Timers          TimersReport             `json:"timers"`
+	Services        ServicesReport           `json:"services"`
+	PermIssueCount  int                      `json:"perm_issue_count"`
+	PermIssues      []string                 `json:"-"`
+	Listeners       []ports.Reservation      `json:"-"`
 }
 
 type Options struct {
@@ -309,4 +314,11 @@ func detectFirewallState(ctx context.Context) string {
 		return "firewalld-inactive"
 	}
 	return "not-installed"
+}
+
+func (r *Report) CheckNetwork(nearby bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r.Reality = xray.Destinations(ctx, nearby)
+	_ = realm.CheckBackends(ctx, io.Discard, func(b realm.Backend) { r.Realm = append(r.Realm, b) })
 }

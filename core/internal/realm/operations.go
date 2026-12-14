@@ -42,7 +42,16 @@ func Configure(ctx context.Context, control service.Controller, dns string, tcp,
 	return err
 }
 
+type Backend struct {
+	Port      int   `json:"listener"`
+	Reachable bool  `json:"reachable"`
+	RTT       int64 `json:"rtt_ms"`
+}
+
 func TestConnections(ctx context.Context, out io.Writer) error {
+	return CheckBackends(ctx, out, nil)
+}
+func CheckBackends(ctx context.Context, out io.Writer, report func(Backend)) error {
 	rules, err := Rules()
 	if err != nil {
 		return err
@@ -65,6 +74,9 @@ func TestConnections(ctx context.Context, out io.Writer) error {
 		}
 		start := time.Now()
 		conn, err := dialer.DialContext(ctx, "tcp", remote)
+		if report != nil {
+			report(Backend{port(v["RULE_LPORT"]), err == nil, time.Since(start).Milliseconds()})
+		}
 		if err != nil {
 			result = errors.Join(result, fmt.Errorf("rule %s: %w", rule.ID, err))
 			continue
