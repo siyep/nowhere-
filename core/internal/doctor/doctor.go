@@ -46,8 +46,9 @@ type ServicesReport struct {
 	Cloudflared BasicServiceReport   `json:"cloudflared"`
 }
 
-// Report matches the exact JSON schema produced by Bash _doctor_json().
+// Report never serializes service configuration, node names or file paths.
 type Report struct {
+	SchemaVersion   int                 `json:"schema_version"`
 	ScriptVersion   string              `json:"script_version"`
 	TargetNWVersion string              `json:"target_nw_version"`
 	Hostname        string              `json:"hostname"`
@@ -58,7 +59,7 @@ type Report struct {
 	Timers          TimersReport        `json:"timers"`
 	Services        ServicesReport      `json:"services"`
 	PermIssueCount  int                 `json:"perm_issue_count"`
-	PermIssues      []string            `json:"perm_issues"`
+	PermIssues      []string            `json:"-"`
 	Listeners       []ports.Reservation `json:"-"`
 }
 
@@ -139,7 +140,7 @@ func Collect(opts Options) Report {
 	} else if fileExists(p("/etc/cron.d/adam-maintain")) {
 		wdSt, mtSt = "cron", "cron"
 	}
-	report := Report{
+	report := Report{SchemaVersion: 1,
 		ScriptVersion:   opts.CoreVersion,
 		TargetNWVersion: opts.TargetNWVersion,
 		Hostname:        host,

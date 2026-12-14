@@ -94,6 +94,17 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return topMenu(opts, langFile, loc, stdout, stderr)
 	}
 	action, rest := opts.Args[0], opts.Args[1:]
+	if (action == "status" || action == "zt") && (slices.Contains(rest, "--json") || slices.Contains(rest, "-j")) {
+		rep := doctor.Collect(doctor.Options{CoreVersion: CoreVersion, RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")})
+		if json.NewEncoder(stdout).Encode(struct {
+			Schema   int                   `json:"schema_version"`
+			Version  string                `json:"script_version"`
+			Services doctor.ServicesReport `json:"services"`
+		}{rep.SchemaVersion, CoreVersion, rep.Services}) != nil {
+			return 1
+		}
+		return 0
+	}
 
 	if (action == "maintain" || action == "watchdog") && len(rest) == 1 && rest[0] == "--scheduled" {
 		return handleMaintenanceJob(action, io.Discard, io.Discard)
@@ -167,7 +178,7 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return 0
 
 	case "doctor":
-		asJSON := len(rest) > 0 && (rest[0] == "--json" || rest[0] == "-j")
+		asJSON := slices.Contains(rest, "--json") || slices.Contains(rest, "-j")
 		rep := doctor.Collect(doctor.Options{
 			CoreVersion:      CoreVersion,
 			TargetNWVersion:  TargetNWVersion,
