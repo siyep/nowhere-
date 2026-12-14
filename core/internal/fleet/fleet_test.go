@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -245,5 +246,46 @@ func TestSkipUnavailableRelayAndQuote(t *testing.T) {
 	data, _ := os.ReadFile(dir + "/mihomo.yaml")
 	if strings.Contains(string(data), "exit-1") {
 		t.Fatal("unbound relay")
+	}
+}
+func TestArchiveBoundsAndCleanup(t *testing.T) {
+	if (Store{Prefix: "/one//two///"}).prefix() != "one/two/" {
+		t.Fatal("prefix")
+	}
+	w := ArchiveWriter(io.Discard).(*archiveWriter)
+	if w.left != 512<<20 {
+		t.Fatal("limit")
+	}
+	w.left = 1
+	if _, e := w.Write([]byte{0}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := w.Write([]byte{0}); !errors.Is(e, tooLarge) {
+		t.Fatal("limit not enforced")
+	}
+	root := t.TempDir()
+	t.Setenv("TMPDIR", root)
+	s := Store{Prefix: "/one//two///", Bucket: "test", Account: "example", Passphrase: "test-only passphrase"}
+	s.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if !strings.HasPrefix(r.URL.Path, "/test/one/two/edge/") {
+			t.Fatal(r.URL.Path)
+		}
+		files, _ := filepath.Glob(root + "/adam-r2-*/*.gcm")
+		if len(files) != 1 {
+			t.Fatal(files)
+		}
+		for path, mode := range map[string]os.FileMode{files[0]: 0600, filepath.Dir(files[0]): 0700} {
+			st, e := os.Stat(path)
+			if e != nil || st.Mode().Perm() != mode {
+				t.Fatal("unsafe temporary file")
+			}
+		}
+		return nil, errors.New("offline")
+	})
+	if _, e := s.Upload("edge", strings.NewReader("data")); e == nil {
+		t.Fatal("upload unexpectedly succeeded")
+	}
+	if files, _ := os.ReadDir(root); len(files) != 0 {
+		t.Fatal("staging residue")
 	}
 }

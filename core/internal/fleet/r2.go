@@ -48,12 +48,25 @@ func Settings(file string) (Store, error) {
 	if !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(s.Account) || !regexp.MustCompile("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$").MatchString(s.Bucket) || !simple.MatchString(s.Access) || s.Secret == "" || len(s.Passphrase) < 16 || s.Keep < 1 {
 		return Store{}, errors.New("invalid R2 settings or missing passphrase (16+ bytes)")
 	}
+	s.Prefix = cleanPrefix(s.Prefix)
+	if s.Prefix == "" {
+		return Store{}, errors.New("empty R2 prefix")
+	}
 	for _, seg := range strings.Split(s.Prefix, "/") {
 		if !simple.MatchString(seg) {
 			return Store{}, errors.New("invalid R2 prefix")
 		}
 	}
 	return s, nil
+}
+func cleanPrefix(v string) string {
+	return strings.Join(strings.FieldsFunc(v, func(r rune) bool { return r == '/' }), "/")
+}
+func (s Store) prefix() string {
+	if v := cleanPrefix(s.Prefix); v != "" {
+		return v + "/"
+	}
+	return ""
 }
 func mac(k []byte, v string) []byte {
 	h := hmac.New(sha256.New, k)
@@ -80,7 +93,7 @@ func (s Store) request(method, obj string, q url.Values, file *os.File) (io.Read
 		if !objectRE.MatchString(obj) {
 			return nil, errors.New("invalid backup key")
 		}
-		path += "/" + s.Prefix + "/" + obj
+		path += "/" + s.prefix() + obj
 	}
 	req, e := http.NewRequest(method, "https://"+s.Account+".r2.cloudflarestorage.com"+path, data)
 	if e != nil {
@@ -125,7 +138,7 @@ func (s Store) List(name string) ([]string, error) {
 	if !simple.MatchString(name) {
 		return nil, errors.New("invalid backup node")
 	}
-	prefix := s.Prefix + "/" + name + "/"
+	prefix := s.prefix() + name + "/"
 	q := url.Values{"list-type": {"2"}, "prefix": {prefix}}
 	var keys []string
 	seen := map[string]bool{}
@@ -145,7 +158,7 @@ func (s Store) List(name string) ([]string, error) {
 			return nil, errors.New("invalid R2 listing")
 		}
 		for _, k := range page.Keys {
-			obj := strings.TrimPrefix(k, s.Prefix+"/")
+			obj := strings.TrimPrefix(k, s.prefix())
 			if strings.HasPrefix(k, prefix) && objectRE.MatchString(obj) {
 				keys = append(keys, obj)
 			}
@@ -184,11 +197,16 @@ func (s Store) Upload(name string, archive io.Reader) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	f, e := os.CreateTemp("", "adam-r2-*.gcm")
+	dir, e := os.MkdirTemp("", "adam-r2-*")
 	if e != nil {
 		return "", e
 	}
-	defer os.Remove(f.Name())
+	defer os.RemoveAll(dir)
+	f, e := os.CreateTemp(dir, "*.gcm")
+	if e != nil {
+		return "", e
+	}
+
 	defer f.Close()
 	if _, e = f.Write(append([]byte{version}, salt...)); e != nil {
 		return "", e
@@ -227,6 +245,24 @@ func (s Store) Upload(name string, archive io.Reader) (string, error) {
 // frames. An authenticated empty frame commits the stream against truncation.
 const version byte = 1
 const frameSize = 1 << 20
+const archiveLimit = 512 << 20
+
+var tooLarge = errors.New("fleet archive exceeds 512 MiB")
+
+type archiveWriter struct {
+	w    io.Writer
+	left int64
+}
+
+func (w *archiveWriter) Write(b []byte) (int, error) {
+	if int64(len(b)) > w.left {
+		return 0, tooLarge
+	}
+	n, e := w.w.Write(b)
+	w.left -= int64(n)
+	return n, e
+}
+func ArchiveWriter(w io.Writer) io.Writer { return &archiveWriter{w, archiveLimit} }
 
 func aad(obj string, seq uint64) []byte {
 	node, _, _ := strings.Cut(obj, "/")
@@ -238,6 +274,9 @@ func sealFrames(a cipher.AEAD, obj string, r io.Reader, w io.Writer) error {
 		n, e := io.ReadFull(r, buf)
 		if e != nil && e != io.EOF && e != io.ErrUnexpectedEOF {
 			return e
+		}
+		if seq >= archiveLimit/frameSize && n != 0 {
+			return tooLarge
 		}
 		b := a.Seal(nil, nil, buf[:n], aad(obj, seq))
 		if e = binary.Write(w, binary.BigEndian, uint32(len(b))); e != nil {
@@ -265,8 +304,12 @@ func (s Store) Download(obj string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
+	out = ArchiveWriter(out)
 	buf := make([]byte, frameSize+a.Overhead())
 	for seq := uint64(0); ; seq++ {
+		if seq > archiveLimit/frameSize {
+			return tooLarge
+		}
 		var size uint32
 		if e = binary.Read(r, binary.BigEndian, &size); e != nil || size > uint32(len(buf)) || size < uint32(a.Overhead()) {
 			return errors.New("invalid or truncated backup frame")

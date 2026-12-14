@@ -255,7 +255,7 @@ func privateArchive(write func(io.Writer) error, use func(*os.File) error) error
 		return e
 	}
 	defer f.Close()
-	if e = write(f); e != nil {
+	if e = write(fleet.ArchiveWriter(f)); e != nil {
 		return e
 	}
 	if e = backup.ValidateArchive(f.Name()); e != nil {
@@ -298,7 +298,7 @@ func streamBackup(g guide, o cliOpts, op, ip string) error {
 			return e
 		}
 		defer f.Close()
-		_, e = io.Copy(g.out, f)
+		_, e = io.Copy(fleet.ArchiveWriter(g.out), f)
 		return e
 	}
 	p := filepath.Join(dir, "input.tgz")
@@ -306,7 +306,7 @@ func streamBackup(g guide, o cliOpts, op, ip string) error {
 	if e != nil {
 		return e
 	}
-	_, e = io.Copy(f, os.Stdin)
+	_, e = io.Copy(fleet.ArchiveWriter(f), os.Stdin)
 	if e = errors.Join(e, f.Close()); e != nil {
 		return e
 	}
