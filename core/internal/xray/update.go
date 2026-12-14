@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,10 @@ func LatestVersion(ctx context.Context, channel string) (string, error) {
 }
 
 func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
+	if corepin.Pinned("xray") {
+		return "", nil
+	}
+
 	return install(ctx, ctl, InstallOptions{}, true)
 }
 
@@ -167,10 +172,8 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 		return "", err
 	}
 	inUse := len(nodes)+len(forwards) > 0
-	if inUse {
-		if err := validateConfig(ctx, ctl, candidate, work); err != nil {
-			return "", err
-		}
+	if e := corepin.Before(ctx, "xray", candidate); e != nil {
+		return "", e
 	}
 	managed := ctl.Init != "none"
 	running := inUse && managed && (ctl.Control(ctx, "is-active", unit) == nil || ctl.Control(ctx, "is-enabled", unit) == nil)
@@ -355,6 +358,9 @@ func fetchCandidate(ctx context.Context, client *netdl.Client, release netdl.Rel
 	candidate, err := client.FetchBinary(ctx, release, netdl.BinaryAsset{Name: name, Member: "xray", Digest: digest}, work)
 	if err != nil {
 		return "", nil, err
+	}
+	if e := corepin.Verify(ctx, "xray", candidate); e != nil {
+		return "", nil, e
 	}
 	actual, err := binaryVersion(ctx, candidate)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,10 @@ const repository = "NodePassProject/Nowhere"
 var responseVersion = regexp.MustCompile(`v?[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)?`)
 
 func AutoUpdate(ctx context.Context, control service.Controller) (string, error) {
+	if corepin.Pinned("nowhere") {
+		return "", nil
+	}
+
 	st, err := os.Lstat(binary)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -91,6 +96,9 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 	}
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("Nowhere state directory must be a regular directory")
+	}
+	if e := corepin.Before(ctx, "nowhere", candidate); e != nil {
+		return "", e
 	}
 	history, err := readVersionFile(previousVersionPath)
 	if err != nil {
@@ -226,6 +234,9 @@ func verifiedCandidate(ctx context.Context, client *netdl.Client, release netdl.
 	candidate, err := fetchCandidate(ctx, client, release, work)
 	if err != nil {
 		return "", err
+	}
+	if e := corepin.Verify(ctx, "nowhere", candidate); e != nil {
+		return "", e
 	}
 	tag, err := binaryVersion(ctx, candidate)
 	if err != nil {

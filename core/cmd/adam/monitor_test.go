@@ -30,7 +30,7 @@ N_NAME="secretNAME"
 	for _, cmd := range []string{"status", "doctor"} {
 		var out bytes.Buffer
 		var doc map[string]any
-		if run([]string{"--non-interactive", cmd, "--json"}, &out, &out) != 0 || json.Unmarshal(out.Bytes(), &doc) != nil || doc["schema_version"] != float64(1) || doc["services"] == nil || strings.Contains(out.String(), "secret") || strings.Contains(out.String(), "://") {
+		if run([]string{"--non-interactive", cmd, "--json"}, &out, &out) != 0 || json.Unmarshal(out.Bytes(), &doc) != nil || doc["schema_version"] != float64(1) || doc["services"] == nil || doc["certificates"] == nil || strings.Contains(out.String(), "secret") || strings.Contains(out.String(), "://") {
 			t.Fatal(cmd, out.String())
 		}
 	}

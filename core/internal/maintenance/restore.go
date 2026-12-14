@@ -29,6 +29,9 @@ func (e *RestoreServiceError) Unwrap() error { return e.Err }
 
 // Restore validates and authorizes the archive before stopping the services it affects.
 func (m Manager) Restore(ctx context.Context, archive string, confirm func([]string) error) error {
+	return m.RestoreOn(ctx, archive, confirm, ports.RestoreNetwork{})
+}
+func (m Manager) RestoreOn(ctx context.Context, archive string, confirm func([]string) error, network ports.RestoreNetwork) error {
 	var lease maintenanceLease
 	defer lease.close()
 	selected := make(map[string]bool)
@@ -143,7 +146,7 @@ func (m Manager) Restore(ctx context.Context, archive string, confirm func([]str
 			result = errors.Join(result, &RestoreServiceError{"fail2ban", "fail2ban", err})
 		}
 	}
-	return errors.Join(result, repairPrivateModes(), syncHostPorts(ctx))
+	return errors.Join(result, repairPrivateModes(), network.Sync(ctx))
 }
 
 func unitExists(unit, init string) bool {
@@ -165,10 +168,4 @@ func disableAutostart(ctx context.Context, control service.Controller, unit stri
 		return control.Runner.Run(ctx, "rc-update", "del", unit, "default")
 	}
 	return nil
-}
-
-func syncHostPorts(ctx context.Context) error {
-	registry := ports.Collect(ports.Discover(ctx, ""))
-	err := registry.Reserve()
-	return errors.Join(err, registry.SyncActiveFirewall(ctx))
 }

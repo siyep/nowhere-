@@ -15,6 +15,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/i18n"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/maintenance"
+	"github.com/siyep/nowhere-/core/internal/ports"
 	"github.com/siyep/nowhere-/core/internal/prompt"
 )
 
@@ -155,10 +156,18 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 
 func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	root := os.Getenv("ADAM_ROOT_PREFIX")
-	var archive string
+	var archive, newIP string
+	var network ports.RestoreNetwork
 	var validateOnly, customRoot bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--new-ip":
+			i++
+			if i >= len(args) || args[i] == "" {
+				fmt.Fprintln(stderr, "--new-ip requires an address")
+				return 1
+			}
+			newIP = args[i]
 		case "--validate-only":
 			validateOnly = true
 		case "--root":
@@ -247,6 +256,20 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 			return 1
 		}
 	}
+	if newIP != "" {
+		dir, e := os.MkdirTemp("", "adam-migrate-*")
+		if e != nil {
+			fmt.Fprintln(stderr, e)
+			return 1
+		}
+		defer os.RemoveAll(dir)
+		work, e = migratedArchive(dir, work, newIP, &network)
+		if e != nil {
+			fmt.Fprintln(stderr, e)
+			return 1
+		}
+		opts.migrating = true
+	}
 	if validateOnly {
 		if err := backup.ValidateArchive(work); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -257,7 +280,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	}
 	var err error
 	if live {
-		err = restoreLive(work, archive, stdout, stderr, ui, opts, loc)
+		err = restoreLive(work, archive, stdout, stderr, ui, opts, loc, network)
 	} else {
 		err = backup.ExtractValidated(work, root)
 	}
@@ -271,7 +294,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	return 0
 }
 
-func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prompter, opts cliOpts, loc i18n.Localizer) error {
+func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prompter, opts cliOpts, loc i18n.Localizer, network ports.RestoreNetwork) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -284,7 +307,26 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 	}
 	manager := maintenanceManager(executable, stdout, stderr, progress)
 	cancelled := errors.New("restore cancelled")
-	err = manager.Restore(ctx, work, func(names []string) error {
+	var members []string
+	if opts.migrating || opts.remoteRestore {
+		network.SSH = ports.LiveSSHPorts(ctx)
+	}
+	guarded := false
+	protect := func() error {
+		if !opts.migrating && !opts.remoteRestore {
+			return nil
+		}
+		if e := protectRestore(ctx, work, network); e != nil {
+			return e
+		}
+		guarded = true
+		return nil
+	}
+	err = manager.RestoreOn(ctx, work, func(names []string) error {
+		members = names
+		if opts.remoteRestore || opts.migrating && opts.NonInteractive && opts.AssumeYes {
+			return protect()
+		}
 		for _, name := range names[:min(len(names), 20)] {
 			fmt.Fprintln(stdout, name)
 		}
@@ -298,11 +340,17 @@ func restoreLive(work, archive string, stdout, stderr io.Writer, ui *prompt.Prom
 		}
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "y", "yes":
-			return nil
+			return protect()
 		default:
 			return cancelled
 		}
-	})
+	}, network)
+	if err == nil && (opts.remoteRestore || opts.migrating) {
+		err = provisionMissing(ctx, manager.Control, executable, members, network)
+	}
+	if guarded {
+		err = recoverSSH(ctx, network, err)
+	}
 	switch {
 	case errors.Is(err, cancelled):
 		fmt.Fprintln(stdout, loc.T("已取消"))

@@ -8,7 +8,21 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+type heldKey string
+
+// Hold serializes a transaction with a subsystem whose repair path also calls
+// Acquire. Keep the outer lease alive until all synchronous repair calls return.
+func Hold(ctx context.Context, path string) (context.Context, *os.File, error) {
+	f, e := Acquire(ctx, path)
+	if e != nil {
+		return ctx, nil, e
+	}
+	return context.WithValue(ctx, heldKey(path), f), f, nil
+}
 
 // Acquire takes an exclusive flock on a regular file under a trusted directory.
 // Closing the returned file releases the lock. Keep the file in place so waiters
@@ -16,6 +30,13 @@ import (
 func Acquire(ctx context.Context, path string) (*os.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if held, ok := ctx.Value(heldKey(path)).(*os.File); ok {
+		fd, e := unix.FcntlInt(held.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if e != nil {
+			return nil, e
+		}
+		return os.NewFile(uintptr(fd), path), nil
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {

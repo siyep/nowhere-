@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/xray"
 	"io"
@@ -50,7 +51,12 @@ type ServicesReport struct {
 }
 
 // Report never serializes service configuration, node names or file paths.
+type Certificate struct {
+	Service string `json:"service"`
+	Days    int    `json:"days_left"`
+}
 type Report struct {
+	Certificates    []Certificate            `json:"certificates"`
 	ExitIPs         []string                 `json:"exit_ips,omitempty"`
 	Reality         []xray.DestinationReport `json:"reality,omitempty"`
 	Realm           []realm.Backend          `json:"realm_backends,omitempty"`
@@ -146,7 +152,15 @@ func Collect(opts Options) Report {
 	} else if fileExists(p("/etc/cron.d/adam-maintain")) {
 		wdSt, mtSt = "cron", "cron"
 	}
-	report := Report{SchemaVersion: 1,
+	days := []Certificate{}
+	now := time.Now()
+	for _, st := range cert.ManagedStatus(opts.RootPrefix, p("/etc/nowhere"), now) {
+		name, _, _ := strings.Cut(st.Service, ":")
+		if d, e := cert.ExpiryDays(st.RuntimeCert, now); e == nil {
+			days = append(days, Certificate{name, d})
+		}
+	}
+	report := Report{SchemaVersion: 1, Certificates: days,
 		ScriptVersion:   opts.CoreVersion,
 		TargetNWVersion: opts.TargetNWVersion,
 		Hostname:        host,

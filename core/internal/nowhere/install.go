@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"maps"
 	"os"
 	"os/exec"
@@ -244,6 +245,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		}
 	}
 	if candidate != "" {
+		if e := corepin.Before(ctx, "nowhere", candidate); e != nil {
+			return "", e
+		}
 		paths = append(paths, binary, binary+".previous", versionPath, previousVersionPath)
 	}
 	saved, err := snapshot(paths)
@@ -410,14 +414,18 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	chain, key := values["CRT_VALUE"], values["KEY_PEM_VALUE"]
 	dns := options.DNS
 	issue := acme.IssueWithDNS
-	if managed := acme.ManagedCertificate(method, domain); options.CheckCertificateReuse && managed.Chain != "" {
-		if chain != "" && key != "" {
+	if dns.Wildcard != "" {
+		chain, key = "", ""
+	}
+	if options.CheckCertificateReuse && acme.ManagedCertificate(method, domain).Chain != "" {
+		managed := acme.Reusable(method, domain, dns.Wildcard)
+		if chain != "" && key != "" && managed.Chain != "" {
 			managed = acme.Certificate{Chain: chain, Key: key}
 		}
 		chain, key = "", ""
 		if remaining, matches := managed.RemainingValidity(domain, time.Now()); matches {
-			currentMethod := acme.CertbotMethod(domain)
-			sameMethod := !acme.UsesCertbot(method) || currentMethod == "" || currentMethod == method
+			currentMethod := acme.CertbotMethod(acme.Lineage(domain, managed.Chain))
+			sameMethod := !acme.UsesCertbot(method) || currentMethod == method
 			switch {
 			case remaining < acme.MinimumReuseValidity:
 				issue = acme.ReissueWithDNS
@@ -475,6 +483,10 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	}
 	if leaf.VerifyHostname(domain) != nil || !leaf.NotAfter.After(now) {
 		return fmt.Errorf("Nowhere certificate does not cover %s or is outside its validity period", domain)
+	}
+	delete(values, "CERT_LINEAGE")
+	if acme.UsesCertbot(method) {
+		values["CERT_LINEAGE"] = acme.Lineage(domain, chain)
 	}
 	values["CRT_VALUE"], values["KEY_PEM_VALUE"] = chain, key
 	_, err = cert.SyncCertCopy(chain, key, activeCrt, activeKey, serviceUser)

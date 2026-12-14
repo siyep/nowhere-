@@ -128,7 +128,7 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return xray.Health(ctx, x.control)
 	case "help", "--help", "-h":
-		fmt.Fprintln(x.out, "adam xray install|update|add|import|edit|outbound|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
+		fmt.Fprintln(x.out, "adam xray install|update|add|import|edit|options|outbound|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
 		return nil
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
@@ -139,6 +139,8 @@ func (x xrayCLI) run(action string, args []string) error {
 		return x.install(ctx, action, args)
 	case "add":
 		return x.add(ctx, args)
+	case "options":
+		return x.coreOptions(ctx, args)
 	case "outbound":
 		return x.exits(ctx, args)
 	case "import":
@@ -650,7 +652,7 @@ func (x xrayCLI) menu() error {
 		{"set-host", "修改分享链接用的公网地址"}, {"uninstall", "卸载 Xray"},
 		{"cnblock", "大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关"},
 		{"fwd", "端口转发（dokodemo-door）"}, {"edit", "编辑 / 热轮换节点（换 SNI / 轮换 shortId / 换指纹 / 换端口）"},
-		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"}, {"outbound", "出站路由（默认失败断开，直连回退会暴露本机 IP）"},
+		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"}, {"outbound", "出站路由（默认失败断开，直连回退会暴露本机 IP）"}, {"options", "Xray 核心选项"},
 	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
@@ -673,7 +675,7 @@ func (x xrayCLI) menu() error {
 		}
 		fmt.Fprintln(x.out, "   0) "+x.loc.T("返回主菜单"))
 		g.print(menuDivider)
-		answer, err := x.line("请选择 [0-17]: ")
+		answer, err := x.line("请选择 [0-20]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}
@@ -716,4 +718,31 @@ func xrayMenuStatus(loc i18n.Localizer) (string, map[string]string) {
 	state, _ := xray.Settings()
 	return fmt.Sprintf("%s · %d %s · %s", firstValue(version, loc.T("版本未知")), len(nodes), loc.T("个节点"),
 		firstValue(state["XRAY_CHANNEL"], "stable")), state
+}
+
+func (x xrayCLI) coreOptions(ctx context.Context, args []string) error {
+	fs := x.flags("options")
+
+	raw := fs.String("json", "", "options object")
+	reset := fs.Bool("reset", false, "restore defaults")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+		g := guide{x.out, x.ui, x.loc}
+		g.heading("Xray 核心选项")
+		g.print("设置全局生效。嗅探用于全部节点，UDP 开关只控制默认直连，住宅出口与 CN 屏蔽优先。")
+		fmt.Fprintln(x.out, `{"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true},"loglevel":"warning","domainStrategy":"AsIs","udp":true,"mux":0,"fragment":false,"noise":false,"sockopt":{"tcpFastOpen":false}}`)
+		var e error
+		*raw, e = g.line("输入全局 JSON，省略保留原值，null 移除，{} 重置，回车取消（不修改分享链接）：")
+		if e != nil || *raw == "" {
+			return e
+		}
+	}
+	if *reset && *raw == "" && fs.NArg() == 0 {
+		*raw = "{}"
+	} else if *reset || *raw == "" || fs.NArg() != 0 {
+		return errors.New("adam xray options --json JSON | --reset")
+	}
+	return xray.SetOptions(ctx, x.control, []byte(*raw))
 }

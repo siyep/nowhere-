@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v9.3)
+# Adam VPS Manager (v9.4)
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.3](https://img.shields.io/badge/release-v9.3-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
+[![Release v9.4](https://img.shields.io/badge/release-v9.4-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
 
 Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.6.1 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
@@ -17,7 +17,7 @@ Run `sudo adam uninstall-script` in a terminal or choose **11) Uninstall Adam**.
 
 ## Quick Start & Upgrade
 
-### Install v9.3
+### Install v9.4
 
 Run this command in Bash as `root`. The installer automatically detects your architecture and verifies the bootstrap download against its pinned SHA-256 checksum.
 
@@ -30,13 +30,13 @@ The bootstrap verifies the core's published SHA-256, native ELF header, and embe
 <details>
 <summary>Manual download by architecture</summary>
 
-Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.3](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
+Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.4](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.3
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.4
 ```
 
 </details>
@@ -51,7 +51,7 @@ sudo adam menu
 
 ### Upgrade from v8.9 / v9.0
 
-On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.3 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
+On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.4 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
 
 The original v8.9 installer and checksum are available from the previous release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -72,6 +72,40 @@ Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for auto
 The XanMod kernel is `x86_64` only and cannot be used in container-based virtualization such as LXC or OpenVZ.
 
 ---
+
+## What's New in v9.4
+
+**12) Core versions** manages Xray, Realm, Snell and Nowhere. Use `adam core set xray --tag v26.11.9`, `adam core list xray`, `adam core rollback xray --index 1` (or 2) and `adam core unlock xray`. Set up the Nowhere role first. For Snell supply `--sha256` with the trusted SHA-256 of the extracted executable. A pin suppresses automatic upgrades. Xray tests the current configuration using the candidate. The version manager smoke-tests the other cores in an isolated Linux network namespace, so an unavailable namespace blocks replacement. Snapshots in `/var/lib/adam/core-history` contain credentials, configuration and binaries, including Xray geo data. Protect this directory.
+
+**Certificates.** With Cloudflare DNS-01, add `--wildcard example.org` to Portal installation or Xray TLS node creation for both example.org and *.example.org. Supply the actual host as the node domain. Reuse checks the SAN, key and at least 15 days of remaining validity across Certbot lineages. `adam status --json` and `adam doctor --json` expose `certificates[].days_left` without certificate paths or keys.
+
+**13) Fleet management and backups** uses SSH public keys on port 60000 by default. Install Adam on each target and verify known_hosts first. No SSH agent, forwarding or new daemon is needed. Inventory defaults to `~/.config/adam/fleet.json` (0600). Use `--inventory` for another private file. The primary needs SSH and write access to the output directory.
+
+```text
+adam fleet add --node edge --host edge.example.org --identity /root/.ssh/id_ed25519
+adam fleet add --node exit --host exit.example.org --identity /root/.ssh/id_ed25519 --via edge
+adam fleet list
+adam fleet status
+adam fleet doctor
+adam fleet upgrade --canary-only --yes
+adam fleet upgrade --canary --yes
+adam fleet export --out ./new-profiles
+adam fleet backup --config /root/r2.json
+adam fleet objects --node edge --config /root/r2.json
+adam fleet download --object OBJECT --out ./new.tgz --config /root/r2.json
+adam fleet restore --node exit --object OBJECT --new-ip 203.0.113.42 --config /root/r2.json --yes
+adam fleet schedule --hour 3 --config /root/r2.json --yes
+```
+
+Use `edit` with the same fields as add, or `remove --node NAME`. Use `--canary-only` to stop after the first node for observation. With `--canary`, every upgrade captures its own baseline and checks doctor before continuing. Errors stop the rollout. Offline export writes four private profiles, including credentials. The first compatible relay entry supplies the hop for Surge, Mihomo and sing-box. Unsupported chains are omitted. Egern takes direct Shadowsocks and Snell up to v5.
+
+The 0600 R2 JSON file holds Account, Bucket, Prefix, Access, Secret, Passphrase (at least 16 bytes) and Keep (default 7 per node). Environment overrides are R2_ACCOUNT_ID, R2_BUCKET, R2_PREFIX, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, ADAM_BACKUP_PASSPHRASE and R2_KEEP. Use absolute paths and a self-contained file for root cron in /etc/cron.d (hour -1 removes the job). Keep a separate copy of the passphrase. The primary streams version 1 AES-256-GCM frames bound to the source name and object. Unversioned development archives are incompatible. Download decrypts to a new 0600 file. Restore replaces target settings. Local `adam restore FILE --new-ip IP` remaps public IPs and interface bindings and installs missing cores for the target architecture. Use `--non-interactive --yes` only after checking the destination.
+
+Fleet archives are limited to 512 MiB before encryption. Repeated and leading/trailing slashes in R2 prefixes are normalized. For migration, supply a public address. Adam protects the SSH session and live listeners, and syncs firewalld rules in the destination interface’s zone. Verify SSH access on the new host before migration.
+
+Backups contain configuration only. Existing native executables are retained. Missing cores use target-architecture packages with recorded versions where available (Xray uses its installer channel). Check old configuration compatibility before restoring. If the old build is unavailable, install a compatible native build first. Snell publishes no trusted SHA-256. Automatic provisioning uses the normal HTTPS, archive, architecture and version checks and records a local audit hash. For strict verification, preinstall with `adam core set snell --tag VERSION --sha256 HASH` using a trusted digest of the **target architecture’s extracted executable**. Never reuse a different architecture’s digest.
+
+**Xray core options.** Update global settings with `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`. Mux requires a non-Vision VLESS outbound. Managed exit routing retains control of DNS. Sniffing applies to all nodes. Add `"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}` to the same JSON object. UDP controls default direct traffic only. Residential and CN blocking rules take priority. Omitted keys stay unchanged. Use false or zero to disable, null to remove one option, or `--reset` to clear all. Client links stay unchanged.
 
 ## What's New in v9.3
 

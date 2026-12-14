@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -123,7 +124,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 	if ui.Resolved != nil {
 		ui.Resolved(tag, arch)
 	}
-	if installed && hasPriorTag && next == (Config{}) && len(state) == 0 {
+	if _, strict := corepin.Digest(ctx); !strict && installed && hasPriorTag && next == (Config{}) && len(state) == 0 {
 		current, _ := netdl.ParseVersion(priorTag)
 		target, _ := netdl.ParseVersion(tag)
 		if current.Compare(target) >= 0 {
@@ -162,6 +163,9 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 			return "", fmt.Errorf("invalid Snell configuration directory")
 		}
+	}
+	if e := corepin.Before(ctx, "snell", candidate); e != nil {
+		return "", e
 	}
 	auditDownload(control, ui.Audit, candidate, tag, arch)
 	if err := ctx.Err(); err != nil {
@@ -288,6 +292,9 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	candidate, err := fetch(ctx, client, newTag, arch, dir)
 	if err != nil {
 		return "", err
+	}
+	if e := corepin.Before(ctx, "snell", candidate); e != nil {
+		return "", e
 	}
 	auditDownload(control, ui.Audit, candidate, newTag, arch)
 	if err := upgrade(ctx, control, candidate, newTag); err != nil {

@@ -9,17 +9,19 @@ import (
 )
 
 type dnsFiles struct {
+	wildcard                  string
 	tokenFile, email, keyFile string
 }
 
 func (d *dnsFiles) flags(fs *flag.FlagSet) {
+	fs.StringVar(&d.wildcard, "wildcard", "", "Cloudflare DNS-01 apex for apex + wildcard SAN")
 	fs.StringVar(&d.tokenFile, "cloudflare-token-file", "", "file containing a Cloudflare API token")
 	fs.StringVar(&d.keyFile, "cloudflare-key-file", "", "file containing a Cloudflare global API key")
 	fs.StringVar(&d.email, "cloudflare-email", "", "Cloudflare account email for a global API key")
 }
 
 func (d dnsFiles) options(plugin string) (acme.DNSOptions, error) {
-	result := acme.DNSOptions{Plugin: plugin, CFEmail: d.email}
+	result := acme.DNSOptions{Wildcard: d.wildcard, Plugin: plugin, CFEmail: d.email}
 	for file, destination := range map[*string]string{&result.CFToken: d.tokenFile, &result.CFGlobalKey: d.keyFile} {
 		if destination != "" {
 			value, err := prompt.SecretFile(destination, 4096)

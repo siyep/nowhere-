@@ -78,8 +78,12 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(main, "Adam Nowhere Portal Manager", "Adam Nowhere Portal 一键管理脚本")
 	expect(main, "Protocols", "协议安装")
 	expect(main, "System", "系统管理")
-	expect(main, "[0-11]:", "[0-11]:")
+	expect(main, "[0-13]:", "[0-13]:")
 	expect(main, "11) Uninstall Adam", "11) 脚本卸载")
+	expect(main, "12) Core versions", "12) 核心版本管理")
+	expect(main, "13) Fleet management and backups", "13) 主节点管理及备份")
+	expect(f.terminal("0\n", adam, "fleet"), "Manage inventory", "节点清单管理")
+	expect(f.terminal("0\n", adam, "core"), "Core versions", "核心版本管理")
 	expect(main, "Choose 1 for Nowhere", "选择 1 进入 Nowhere")
 	expect(main, "Step 1: Choose how to get the certificate", "第 1 步：选择证书获取方式")
 	expect(main, "type q to cancel", "输入 q 取消")
@@ -225,6 +229,8 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	f.remove(draftPath)
 	lineage := "/etc/letsencrypt/live/portal.example.test"
 	f.mkdirAll(lineage)
+	f.mkdirAll("/etc/letsencrypt/renewal")
+	f.write("/etc/letsencrypt/renewal/portal.example.test.conf", "authenticator = standalone\n")
 	for _, pem := range []string{"fullchain.pem", "privkey.pem"} {
 		f.copy("/fixtures/cert-fixture-expiring/"+pem, lineage+"/"+pem)
 	}
@@ -326,6 +332,21 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	tlsTag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(tlsFragments[0]), "10-in-"), ".json")
 	f.success(f.grep("", "-Fxq", "N_CERT_SRC=\""+lineage+"/fullchain.pem\"", "/etc/adam-xray/nodes/"+tlsTag+".env"))
 	f.success(f.grep("", "-Fq", "19718", tlsFragments[0]))
+	// The global file and generated fragments must revert as a pair on restart failure.
+	const optsPath = "/etc/adam-xray/core-options.json"
+	const basePath = "/etc/adam-xray/conf.d/00-base.json"
+	f.success(run("xray", "options", "--json", `{"udp":false,"sniffing":{"enabled":false}}`))
+	originalBase, originalOpts, originalIn := f.hash(basePath), f.hash(optsPath), f.hash(tlsFragments[0])
+	f.touch(filepath.Join(tmp, "options-fail-once"))
+	f.reject(run("xray", "options", "--json", `{"udp":true,"sniffing":{"enabled":true}}`), "failed restart accepted")
+	f.checkFile(filepath.Join(tmp, "options-fail-once"), "-e", false)
+	equal(f, f.hash(basePath), originalBase)
+	equal(f, f.hash(optsPath), originalOpts)
+	equal(f, f.hash(tlsFragments[0]), originalIn)
+	f.success(run("xray", "options", "--reset"))
+	f.checkFile(optsPath, "-e", false)
+	f.require(!strings.Contains(f.read(basePath), "adam-direct-udp"), "stale rule")
+	f.reject(run("xray", "options", "--tag", tlsTag, "--reset"), "accepted per-node option")
 	beforeRotation := f.read(tlsFragments[0])
 	rotated := f.terminal("2\n5\n", adam, "xray", "edit")
 	expect(rotated, "Hot-rotate / edit Xray node", "热更新 / 编辑 Xray 节点")
@@ -826,6 +847,11 @@ func init() {
 		return 1
 	}
 	stubHandlers["sandbox-systemctl"] = func(f *fixture, _ string, args []string) int {
+		failOptions := filepath.Join(os.Getenv("TEST_STATUS"), "options-fail-once")
+		if len(args) > 0 && args[0] == "restart" && args[len(args)-1] == "adam-xray" && fileIs(failOptions, "-f") {
+			f.removeAll(failOptions, filepath.Join(os.Getenv("TEST_STATUS"), "adam-xray.active"))
+			return 1
+		}
 		snellFail := filepath.Join(os.Getenv("TEST_STATUS"), "snell-fail-once")
 		if len(args) != 0 && args[0] == "restart" && args[len(args)-1] == "snell" && fileIs(snellFail, "-f") {
 			f.removeAll(snellFail, filepath.Join(os.Getenv("TEST_STATUS"), "snell.active"))

@@ -3311,3 +3311,49 @@ SSH 管理	SSH management
 确认执行所选 SSH 操作？	Apply the selected SSH changes?
 公钥已导入	Public key imported
 端口无效	Invalid port
+核心版本管理	Core versions
+选择核心操作	Choose a core operation
+查看锁定和快照	View pin and snapshots
+指定版本安装、升级或降级并锁定	Install, upgrade or downgrade to a pinned release
+解除版本锁定	Unlock version
+恢复成对快照	Restore paired snapshot
+版本标签（例如 v3.6.1）	Release tag (for example v3.6.1)
+输入可信的 Snell 可执行文件 SHA-256	Enter the trusted SHA-256 of the Snell executable
+上一版	Previous version
+上两版	Two versions back
+确认更改核心版本或锁定状态？	Change the core version or pin?
+Xray 核心选项	Xray core options
+全局：DNS、路由、日志、UDP、出站 mux、分片和噪声、sockopt	Global: DNS, routing, logging, UDP, outbound mux, fragmentation, noise and sockopt
+单节点：嗅探与入站 sockopt	Single node: sniffing and inbound sockopt
+输入全局 JSON，省略保留原值，null 移除，{} 重置，回车取消（不修改分享链接）：	Enter global JSON. Omitted keys stay unchanged, null removes, {} resets, Enter cancels. Share links are unchanged.
+请选择 [0-20]: 	Choose [0-20]:
+主节点管理及备份	Fleet management and backups
+节点清单管理	Manage inventory
+节点状态	Node status
+节点诊断	Node diagnostics
+先试点一台，再逐台升级，出错即停	Upgrade one canary, then the rest in order. Stop on error.
+异地备份（Cloudflare R2）	Off-site backups (Cloudflare R2)
+离线聚合导出	Build offline client profiles
+恢复到指定节点	Restore to a selected node
+列出节点	List nodes
+替换节点设置	Replace node settings
+立即加密备份	Encrypt and back up now
+列出备份	List backups
+下载并解密到新文件	Download and decrypt to a new file
+每日定时备份	Schedule daily backups
+节点名称（留空全部）	Node name (blank for all)
+请先核对 SSH 主机指纹并加入 known_hosts。仅记录密钥路径。	Verify the SSH host key and add it to known_hosts first. Only the key path is stored.
+SSH 主机	SSH host
+SSH 端口（默认 60000）	SSH port (default 60000)
+SSH 用户（默认 root）	SSH user (default root)
+私钥绝对路径	Absolute private key path
+导出中转节点名称（可留空）	Relay node for exports (optional)
+备份对象名（含来源节点）	Backup object including source node
+目标新公网 IP（留空保留原配置）	New public IP (blank to keep existing settings)
+每日执行小时（0–23，默认 3，-1 取消）	Daily hour (0–23, default 3, -1 to remove)
+R2 私密配置文件路径（留空使用环境变量）	Private R2 settings file (blank for environment)
+新的输出路径	New output path
+确认执行此操作？恢复会覆盖目标配置，备份按保留份数轮换。	Proceed? Restore overwrites target settings. Backup rotates older objects.
+导出目录含明文凭证，请妥善保管，切勿公开分享。	Exported files contain plaintext credentials. Keep the directory private.
+已跳过不支持或缺少中转的链路	Skipped an unsupported chain or missing relay
+设置全局生效。嗅探用于全部节点，UDP 开关只控制默认直连，住宅出口与 CN 屏蔽优先。	Global settings. Sniffing applies to all nodes. UDP controls default direct traffic only. Residential and CN blocking rules take priority.

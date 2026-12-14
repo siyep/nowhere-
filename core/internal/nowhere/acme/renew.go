@@ -40,7 +40,7 @@ func RenewDomain(ctx context.Context, control service.Controller, method, domain
 	}
 	switch method {
 	case "letsencrypt-http", "cloudflare-dns":
-		return renewCertbot(ctx, control, method, domain, false)
+		return renewCertbot(ctx, control, method, Lineage(domain, chain), false)
 	case "letsencrypt-dns", "acmesh-dns":
 		return renewDNS(ctx, control.Runner, domain, chain, key, false)
 	default:

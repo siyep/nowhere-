@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
@@ -42,6 +44,19 @@ func issueWithDNS(ctx context.Context, control service.Controller, method, domai
 	}
 	result := ManagedCertificate(method, domain)
 	args := []string{"certonly", "--non-interactive", "--agree-tos", "--email", email, "--cert-name", domain, "-d", domain}
+	if zone := dns.Wildcard; zone != "" {
+		_, parent, _ := strings.Cut(domain, ".")
+		if method != "cloudflare-dns" || !config.IsValidDomain(zone) || domain != zone && parent != zone {
+			return Certificate{}, fmt.Errorf("wildcard requires cloudflare-dns and the apex or a direct child")
+		}
+		// Do not replace a single-host lineage or change other nodes' renewal SANs.
+		lineage := "adam-wildcard." + zone
+		result = ManagedCertificate(method, lineage)
+		if result.Chain == "" {
+			return Certificate{}, fmt.Errorf("invalid wildcard lineage")
+		}
+		args = append(args[:len(args)-3], lineage, "-d", zone, "-d", "*."+zone)
+	}
 	if force {
 		args = append(args, "--force-renewal")
 	}
@@ -70,6 +85,9 @@ func issueWithDNS(ctx context.Context, control service.Controller, method, domai
 	info, err := cert.ParseLeafCert(result.Chain)
 	if err != nil {
 		return Certificate{}, err
+	}
+	if zone := dns.Wildcard; zone != "" && (!slices.Contains(info.DNSNames, "*."+zone) || info.VerifyHostname(zone) != nil) {
+		return Certificate{}, fmt.Errorf("missing requested wildcard or apex SAN")
 	}
 	now := time.Now()
 	if now.Before(info.NotBefore) {

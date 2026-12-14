@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"io"
 	"os"
 	"path/filepath"
@@ -38,6 +39,10 @@ func AutoUpdate(ctx context.Context, ctl service.Controller) (string, error) {
 }
 
 func AutoUpdateDetailed(ctx context.Context, ctl service.Controller) (AutoUpdateOutcome, error) {
+	if corepin.Pinned("snell") {
+		return AutoUpdateOutcome{}, nil
+	}
+
 	var outcome AutoUpdateOutcome
 	info, err := os.Lstat(Binary)
 	if os.IsNotExist(err) {
@@ -221,6 +226,9 @@ func fetch(ctx context.Context, client *netdl.Client, tag, arch, dir string) (st
 	}
 	if err := os.Chmod(candidate, 0o755); err != nil {
 		return "", err
+	}
+	if e := corepin.Verify(ctx, "snell", candidate); e != nil {
+		return "", e
 	}
 	actual, err := readVersion(ctx, candidate)
 	if err != nil {

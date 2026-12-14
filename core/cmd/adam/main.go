@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	CoreVersion     = "9.3-core"
+	CoreVersion     = "9.4-core"
 	TargetNWVersion = "v3.6.1"
 )
 
@@ -37,6 +37,8 @@ type cliOpts struct {
 	Args           []string
 	ui             *prompt.Prompter
 	menuLanguage   bool
+	remoteRestore  bool
+	migrating      bool
 }
 
 func parseGlobalFlags(argv []string) (cliOpts, error) {
@@ -97,10 +99,11 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	if (action == "status" || action == "zt") && (slices.Contains(rest, "--json") || slices.Contains(rest, "-j")) {
 		rep := doctor.Collect(doctor.Options{CoreVersion: CoreVersion, RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")})
 		if json.NewEncoder(stdout).Encode(struct {
-			Schema   int                   `json:"schema_version"`
-			Version  string                `json:"script_version"`
-			Services doctor.ServicesReport `json:"services"`
-		}{rep.SchemaVersion, CoreVersion, rep.Services}) != nil {
+			Schema       int                   `json:"schema_version"`
+			Version      string                `json:"script_version"`
+			Certificates []doctor.Certificate  `json:"certificates"`
+			Services     doctor.ServicesReport `json:"services"`
+		}{rep.SchemaVersion, CoreVersion, rep.Certificates, rep.Services}) != nil {
 			return 1
 		}
 		return 0
@@ -121,6 +124,18 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "fleet":
+		if err := fleetCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	case "core":
+		if err := coreCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	case "uninstall-script":
 		_, code := handleUninstallScript(rest, opts, loc, stdout, stderr)
 		return code
@@ -550,7 +565,9 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "fw [list|status|allow|deny|on|off|sync]", loc.T("防火墙管理（ufw）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
-	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))
+	fmt.Fprintf(w, "  %-46s %s\n", "core set|list|unlock|rollback <name>", loc.T("核心版本管理"))
+	fmt.Fprintf(w, "  %-46s %s\n", "fleet list|status|doctor|upgrade|backup|export", loc.T("主节点管理及备份"))
+	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--new-ip IP] [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))
 	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("备份受管配置，也可加密已有归档"))
 	fmt.Fprintf(w, "  %-46s %s\n", "lang [zh|en]", loc.T("查看或切换持久化界面语言"))
 	fmt.Fprintf(w, "  %-46s %s\n", "generate-key", loc.T("生成 32 位十六进制 Nowhere v3 共享密钥"))

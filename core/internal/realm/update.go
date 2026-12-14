@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/corepin"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +21,10 @@ import (
 const versionPath = directory + "/version.txt"
 
 func AutoUpdate(ctx context.Context, control service.Controller) (string, error) {
+	if corepin.Pinned("realm") {
+		return "", nil
+	}
+
 	info, err := os.Lstat(binary)
 	if os.IsNotExist(err) {
 		return "", nil
@@ -70,6 +75,9 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
+	if e := corepin.Before(ctx, "realm", candidate); e != nil {
+		return "", e
+	}
 	var restart, health func() error
 	if len(rules) > 0 && control.Init != "none" &&
 		(control.Control(ctx, "is-active", unit) == nil || control.Control(ctx, "is-enabled", unit) == nil) {
@@ -114,6 +122,9 @@ func fetchRelease(ctx context.Context, client *netdl.Client, release netdl.Relea
 		asset := "realm-" + arch + "-unknown-linux-" + libc + ".tar.gz"
 		candidate, err := client.FetchBinary(ctx, release, netdl.BinaryAsset{Name: asset, Member: "realm"}, scratch)
 		if err == nil {
+			if e := corepin.Verify(ctx, "realm", candidate); e != nil {
+				return "", e
+			}
 			actual, versionErr := realmVersion(ctx, candidate)
 			switch {
 			case versionErr != nil:

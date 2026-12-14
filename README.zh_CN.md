@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS 一键管理脚本（v9.3）
+# Adam VPS 一键管理脚本（v9.4）
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.3](https://img.shields.io/badge/release-v9.3-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
+[![Release v9.4](https://img.shields.io/badge/release-v9.4-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
 
 Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令行子命令和声明式 `adam apply`。它可安装、加固并维护 **Nowhere v3.6.1（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
 
@@ -17,7 +17,7 @@ Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令
 
 ## 快速开始与升级
 
-### 安装 v9.3
+### 安装 v9.4
 
 请以 `root` 身份在 Bash 中运行以下命令。安装脚本会自动识别系统架构，并用预置的 SHA-256 校验值验证下载的引导程序。
 
@@ -30,13 +30,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-
 <details>
 <summary>按架构手动下载</summary>
 
-请在新目录中运行以下示例。对于 64 位 ARM、32 位 x86 或 ARMv7，将所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.3 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.3)
+请在新目录中运行以下示例。对于 64 位 ARM、32 位 x86 或 ARMv7，将所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.4 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.3/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.3
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.4
 ```
 
 </details>
@@ -51,7 +51,7 @@ sudo adam menu
 
 ### 从 v8.9 / v9.0 升级
 
-在已安装 v9.0 的主机上直接运行 `sudo adam update-script` 即可原地升级 `adam-core`（自动保留旧版二进制用于回滚）。在已安装 v8.9 的主机上运行 `sudo adam update-script`，然后运行 `sudo adam menu`——过渡脚本会在首次使用时安装经过校验的 v9.3 Go 二进制，再将命令交给 Go 管理器。升级会沿用现有服务标识与配置路径。 [ADR-001](docs/adr-single-binary-core.md)
+在已安装 v9.0 的主机上直接运行 `sudo adam update-script` 即可原地升级 `adam-core`（自动保留旧版二进制用于回滚）。在已安装 v8.9 的主机上运行 `sudo adam update-script`，然后运行 `sudo adam menu`——过渡脚本会在首次使用时安装经过校验的 v9.4 Go 二进制，再将命令交给 Go 管理器。升级会沿用现有服务标识与配置路径。 [ADR-001](docs/adr-single-binary-core.md)
 
 原有的 v8.9 安装器及校验文件可从旧版发行页下载。 [v8.9 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -72,6 +72,40 @@ sudo adam menu
 XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化中使用。
 
 ---
+
+## v9.4 更新内容
+
+**12）核心版本管理** 支持 Xray、Realm、Snell 和 Nowhere。示例为 `adam core set xray --tag v26.11.9`、`adam core list xray`、`adam core rollback xray --index 1`（或 2）、`adam core unlock xray`。Nowhere 须先配置角色。Snell 须用 `--sha256` 提供解压后可执行文件的可信摘要。锁定后跳过自动升级。Xray 使用候选核心测试现有配置，其他核心在独立 Linux 网络命名空间内短暂试运行，无法隔离时中止替换。请保护 `/var/lib/adam/core-history`，其中保存二进制、配置、凭证和 Xray 地理数据。
+
+**证书。** 使用 Cloudflare DNS-01 时，Portal 安装或 Xray TLS 节点创建可加 `--wildcard example.org` 同时签发根域和 *.example.org。节点域名仍填实际主机名。复用时跨 Certbot 证书目录核对 SAN、私钥和至少 15 天有效期。`adam status --json` 和 `adam doctor --json` 的 `certificates[].days_left` 返回剩余天数，不含证书路径或密钥。
+
+**13）主节点管理及备份** 默认走 SSH 60000 密钥登录。先在目标安装 Adam 并核对 known_hosts。无需 SSH agent、转发或新增常驻进程。清单默认为 `~/.config/adam/fleet.json`（0600），可用 `--inventory` 指定。主机需安装 SSH 客户端并能写入输出目录。
+
+```text
+adam fleet add --node edge --host edge.example.org --identity /root/.ssh/id_ed25519
+adam fleet add --node exit --host exit.example.org --identity /root/.ssh/id_ed25519 --via edge
+adam fleet list
+adam fleet status
+adam fleet doctor
+adam fleet upgrade --canary-only --yes
+adam fleet upgrade --canary --yes
+adam fleet export --out ./new-profiles
+adam fleet backup --config /root/r2.json
+adam fleet objects --node edge --config /root/r2.json
+adam fleet download --object OBJECT --out ./new.tgz --config /root/r2.json
+adam fleet restore --node exit --object OBJECT --new-ip 203.0.113.42 --config /root/r2.json --yes
+adam fleet schedule --hour 3 --config /root/r2.json --yes
+```
+
+`edit` 使用与 add 相同的字段，删除用 `remove --node NAME`。`--canary-only` 只升级首台供观察。用 `--canary` 逐台执行，每台升级前记录运行状态，升级后检查 doctor，出错即停。离线导出生成四份含凭证的私密配置。Surge、Mihomo 和 sing-box 自动绑定中转首个兼容入口，缺少中转时跳过相关落地节点。Egern 导出直连 Shadowsocks 和最高 v5 的 Snell。
+
+R2 私密 JSON 文件设为 0600，字段为 Account、Bucket、Prefix、Access、Secret、Passphrase（至少 16 字节）、Keep（每节点默认 7 份）。可通过 R2_ACCOUNT_ID、R2_BUCKET、R2_PREFIX、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、ADAM_BACKUP_PASSPHRASE、R2_KEEP 覆盖。root 定时任务依赖 /etc/cron.d，需绝对路径和完整配置文件，小时填 -1 取消。请另存口令。主节点上传前按 v1 格式用 AES-256-GCM 分块加密并绑定源节点及对象名，不兼容未带版本的开发期备份，下载时解密到新建的 0600 文件。恢复会覆盖目标配置。本地 `adam restore FILE --new-ip IP` 改写公网 IP、网卡绑定并按目标架构补装缺少的核心。确认目标后再用 `--non-interactive --yes`。
+
+Fleet 归档加密前上限为 512 MiB。R2 前缀会合并重复斜杠并去掉首尾斜杠。迁移时请提供公网地址。Adam 保护当前 SSH 会话和实际监听端口，并按目标网卡所属区域同步 firewalld 规则。迁移前先确认新机可以通过 SSH 登录。
+
+备份只含配置和凭证。目标机已有的本机核心会保留，缺失核心按目标架构安装，尽量使用记录的版本（Xray 走安装器通道）。先检查旧配置兼容性，旧版本不可用时请先安装兼容的本机核心。Snell 上游未发布可信 SHA-256。自动补装沿用 HTTPS、压缩包、架构及版本检查，记录本地审计摘要。如需严格校验，请先用 `adam core set snell --tag VERSION --sha256 HASH` 安装，摘要必须来自可信的**目标架构解压后可执行文件**，不能沿用另一架构的摘要。
+
+**Xray 核心选项。** 全局设置示例为 `adam xray options --json '{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"fragment":false,"noise":false,"mux":0,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpKeepAliveIdle":60,"tcpFastOpen":false}}'`。mux 仅用于非 Vision 的 VLESS 出站，配置出口分流后由分流模块管理 DNS。嗅探设置对所有节点生效。将 `"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}` 加到同一个 JSON 对象。UDP 开关仅控制默认直连，不覆盖住宅出口与 CN 屏蔽。省略的选项保留原值，false 或 0 显式关闭，null 删除单项，使用 `--reset` 清除全局设置，分享链接不变。
 
 ## v9.3 更新内容
 
