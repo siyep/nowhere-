@@ -66,13 +66,21 @@ func addKey(old []byte, key string) ([]byte, error) {
 	return []byte(strings.TrimRight(string(old), "\n") + "\n" + key + "\n"), nil
 }
 
+const authPolicy = "PubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitEmptyPasswords no\nPermitRootLogin prohibit-password\n"
 const sshMarker = "# Adam SSH policy"
 
 func sshConfig(data []byte, port int, oldPorts []int, secure bool) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nPort %d\n", sshMarker, port)
-	if secure || strings.HasPrefix(string(data), sshMarker+"\n") {
-		b.WriteString("PubkeyAuthentication yes\nPasswordAuthentication no\nChallengeResponseAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n")
+	if secure {
+		b.WriteString(authPolicy)
+	} else if strings.HasPrefix(string(data), sshMarker+"\n") {
+		prev, _, _ := strings.Cut(string(data), "# End Adam SSH policy")
+		for line := range strings.SplitSeq(prev, "\n") {
+			if line != "" && line != sshMarker && !strings.HasPrefix(line, "Port ") {
+				b.WriteString(line + "\n")
+			}
+		}
 	}
 	if !secure {
 		for _, p := range oldPorts {
@@ -111,14 +119,17 @@ func checkSSH(raw string, port int, secure bool, key SSHKey) error {
 		}
 		fields[f[0]] = strings.Join(f[1:], " ")
 	}
-	if !slices.Contains(ports, strconv.Itoa(port)) || secure && len(ports) != 1 {
+	if !slices.Contains(ports, strconv.Itoa(port)) {
 		return errors.New("conflicting SSH Port or Include")
 	}
 	if !secure {
 		return nil
 	}
-	if fields["passwordauthentication"] != "no" || fields["kbdinteractiveauthentication"] != "no" || fields["pubkeyauthentication"] != "yes" || !slices.Contains([]string{"without-password", "prohibit-password"}, fields["permitrootlogin"]) || !slices.Contains(strings.Fields(fields["authorizedkeysfile"]), ".ssh/authorized_keys") || !slices.Contains([]string{"any", "publickey"}, fields["authenticationmethods"]) {
+	if fields["permitemptypasswords"] != "no" || fields["passwordauthentication"] != "no" || fields["kbdinteractiveauthentication"] != "no" || fields["pubkeyauthentication"] != "yes" || !slices.Contains([]string{"without-password", "prohibit-password"}, fields["permitrootlogin"]) || !slices.Contains(strings.Fields(fields["authorizedkeysfile"]), ".ssh/authorized_keys") || !slices.Contains([]string{"", "any", "publickey"}, fields["authenticationmethods"]) {
 		return errors.New("effective SSH policy would prevent key login or allow passwords")
+	}
+	if key.Line == "" {
+		return errors.New("missing authorized public key")
 	}
 	alg := strings.Fields(key.Line)[0]
 	accepted := strings.Split(fields["pubkeyacceptedalgorithms"], ",")

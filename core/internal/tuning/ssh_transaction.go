@@ -349,10 +349,15 @@ func banner(addr string) bool {
 	return e == nil && string(b[:]) == "SSH-"
 }
 func (s *sshTxn) probe(ctx context.Context, ps []int) error {
+	raw, _ := s.output(ctx, "sshd", "-T")
 	for _, p := range ps {
+		hosts := addresses(raw, p)
+		if len(hosts) == 0 {
+			hosts = []string{"127.0.0.1", "::1"}
+		}
 		ok := false
 		for i := 0; i < 12 && !ok; i++ {
-			for _, h := range []string{"127.0.0.1", "::1"} {
+			for _, h := range hosts {
 				if banner(net.JoinHostPort(h, strconv.Itoa(p))) {
 					ok = true
 					break
@@ -388,6 +393,9 @@ func (s *sshTxn) phase(ctx context.Context, final bool) error {
 		if e != nil {
 			return e
 		}
+		if e = checkListeners(raw, ps); e != nil {
+			return e
+		}
 		if e = checkSSH(raw, ps[0], final && s.DisablePassword, s.Key); e != nil {
 			return e
 		}
@@ -396,8 +404,10 @@ func (s *sshTxn) phase(ctx context.Context, final bool) error {
 		if e := s.network(ctx); e != nil {
 			return e
 		}
-		if e := s.switchService(ctx); e != nil {
-			return e
+		if s.Port != 0 {
+			if e := s.switchService(ctx); e != nil {
+				return e
+			}
 		}
 	} else if e := s.m.Control.Control(ctx, "reload", s.Service.Name); e != nil {
 		return e
@@ -406,7 +416,20 @@ func (s *sshTxn) phase(ctx context.Context, final bool) error {
 		return e
 	}
 	if final {
-		return s.persistService(ctx)
+		if s.Port != 0 {
+			if e := s.persistService(ctx); e != nil {
+				return e
+			}
+		}
+		if s.CloseOld && s.Port != 0 {
+			for _, p := range s.Old {
+				if p != s.Port {
+					if e := s.firewall(ctx, p, false); e != nil {
+						return e
+					}
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -416,7 +439,27 @@ func (s *sshTxn) writeConfig(final bool) error {
 	if e != nil {
 		return e
 	}
-	return config.WriteAtomic(f.Path, sshConfig(b, s.ports(final)[0], s.ports(final)[1:], final && s.DisablePassword), f.Mode)
+	if s.Port != 0 {
+		for _, other := range s.Files[1:] {
+			if other.Path == sshAuth || strings.HasPrefix(other.Path, "/etc/systemd/") {
+				continue
+			}
+			d, e := s.original(other)
+			if e != nil {
+				return e
+			}
+			clean := commentPorts(d)
+			if string(clean) != string(d) {
+				if e = config.WriteAtomic(other.Path, clean, other.Mode); e != nil {
+					return e
+				}
+			}
+		}
+		b = sshConfig(b, s.Port, s.ports(final)[1:], final && s.DisablePassword)
+	} else if final && s.DisablePassword {
+		b = []byte(authPolicy + string(b))
+	}
+	return config.WriteAtomic(f.Path, b, f.Mode)
 }
 func (s *sshTxn) installKey() error {
 	if s.Key.Line == "" {
@@ -456,7 +499,20 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	if e = s.detect(ctx); e != nil {
 		return e
 	}
-	s.Old = ports.SSHPorts(ctx, "")
+	if s.Port != 0 && !SSHPort(s.Port) {
+		return errors.New("expected port 22 or 1024..65535")
+	}
+	if e = safeDir("/root", 0022); e != nil {
+		return e
+	}
+	s.Old = s.listeners(ctx)
+	if len(s.Old) == 0 {
+		for _, p := range ports.SSHPorts(ctx, "") {
+			if s.probe(ctx, []int{p}) == nil {
+				s.Old = append(s.Old, p)
+			}
+		}
+	}
 	if len(s.Old) == 0 {
 		return errors.New("no SSH listener")
 	}
@@ -481,7 +537,7 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 	if e != nil {
 		return e
 	}
-	if e = s.snapshot(sshMain); e != nil {
+	if e = s.collectIncludes(sshMain, 0); e != nil {
 		return e
 	}
 	if !s.Files[0].Exists {
@@ -515,6 +571,29 @@ func (s *sshTxn) prepare(ctx context.Context) (result error) {
 		selinux = true
 	}
 	s.SELinux = selinux
+	if e = s.preflight(ctx); e != nil {
+		return e
+	}
+	if s.Port == 0 && !s.DisablePassword {
+		if s.Key.Line == "" {
+			return errors.New("missing SSH operation")
+		}
+		s.State = "importing"
+		if e = s.save(); e != nil {
+			return e
+		}
+		if e = s.installKey(); e == nil {
+			e = s.labels(ctx)
+		}
+		if e == nil {
+			s.State = "committed"
+			e = s.save()
+		}
+		if e != nil {
+			return errors.Join(e, s.restoreFiles())
+		}
+		return nil
+	}
 	s.Deadline = time.Now().Add(sshWindow)
 	if e = s.save(); e != nil {
 		return e

@@ -3295,3 +3295,19 @@ SSH 备份目录	SSH backup directory
 确认期限	Confirm before
 仅在新终端登录成功后输入 CONFIRM，其他输入回滚：	Type CONFIRM only after signing in from another terminal. Any other input rolls back:
 自动回滚倒计时	Automatic rollback in
+SSH 管理	SSH management
+只更改端口	Change port only
+只禁密码（复用现有公钥）	Disable password login only (reuse existing key)
+更改端口并禁密码	Change port and disable password login
+导入或查看公钥	Import or view public keys
+回滚 SSH 配置	Roll back SSH configuration
+恢复备份并重新加载 SSH？	Restore backup and reload SSH?
+新的 SSH 端口（22 或 1024–65535）	New SSH port (22 or 1024–65535)
+警告：SSH 配置错误可能锁死服务器。请先开放云安全组，保留当前会话和控制台。	Warning: SSH changes can lock you out. Open the cloud firewall first and keep this session and console available.
+警告：实际监听与 SSH 配置不一致或无法确认。	Warning: actual listeners differ from SSH configuration or could not be verified.
+警告：Alpine 的 root 账户已锁定，公钥登录可能失败。	Warning: Alpine root is locked. Public key login may fail.
+请先导入可用的 root 公钥	Import a usable root public key first
+仍使用较弱的 RSA 密钥？	Use the weaker RSA key anyway?
+确认执行所选 SSH 操作？	Apply the selected SSH changes?
+公钥已导入	Public key imported
+端口无效	Invalid port

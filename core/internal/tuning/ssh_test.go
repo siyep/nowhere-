@@ -107,3 +107,28 @@ func TestSSHDIncludePrecedence(t *testing.T) {
 		}
 	}
 }
+func TestSSHPreflight(t *testing.T) {
+	if !SSHPort(22) || SSHPort(23) || SSHPort(1023) || !SSHPort(1024) || !SSHPort(65535) || SSHPort(65536) {
+		t.Fatal("port")
+	}
+	raw := "port 22\nport 2022\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:2022"
+	if checkListeners(raw, []int{2022, 22}) != nil || checkListeners(raw, []int{2022}) == nil || checkListeners(strings.Replace(raw, "[::]", "[::1]", 1), []int{22, 2022}) == nil {
+		t.Fatal("listen")
+	}
+	if addresses(raw, 22)[0] != "::1" {
+		t.Fatal("IPv6")
+	}
+	if !restrictive("chain input { type filter hook input priority 0; policy drop; }") || !restrictive("-A INPUT -j REJECT") || restrictive("-P INPUT ACCEPT") {
+		t.Fatal("firewall")
+	}
+	if !ShadowLocked("user:x\nroot:!locked:") || ShadowLocked("root:x:") {
+		t.Fatal("shadow")
+	}
+	list := "ssh_port_t tcp 22, 2200-2222\nother_t tcp 3333"
+	if selinuxType(list, 2202) != "ssh_port_t" || selinuxType(list, 3333) != "other_t" || selinuxType(list, 3334) != "" {
+		t.Fatal("SELinux")
+	}
+	if string(commentPorts([]byte("Port=22\n# Port 33\n"))) != "# Adam replaced: Port=22\n# Port 33\n" {
+		t.Fatal("include")
+	}
+}
