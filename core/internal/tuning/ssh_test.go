@@ -1,12 +1,12 @@
 package tuning
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSSHKeys(t *testing.T) {
@@ -32,60 +32,36 @@ func TestSSHKeys(t *testing.T) {
 	}
 }
 func TestSSHTransaction(t *testing.T) {
-	for _, fail := range []int{0, 1, 2} {
-		root := t.TempDir()
-		path := filepath.Join(root, "sshd_config")
-		old := "Include /etc/ssh/sshd_config.d/*.conf\nPort 22\nPasswordAuthentication yes\n"
-		if err := os.WriteFile(path, []byte(old), 0644); err != nil {
-			t.Fatal(err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	s := sshTxn{dir: dir, SSHOptions: SSHOptions{Port: 2222, DisablePassword: true}, Old: []int{22}, Deadline: time.Now().Add(sshWindow)}
+	const original = "PasswordAuthentication yes\n"
+	if os.WriteFile(path, []byte(original), 0644) != nil || os.Chmod(path, 0644) != nil || s.snapshot(path) != nil || s.save() != nil {
+		t.Fatal("backup")
+	}
+	for _, final := range []bool{false, true} {
+		if e := s.writeConfig(final); e != nil {
+			t.Fatal(e)
 		}
-		stage := 0
-		prepared := false
-		recovered := false
-		p := sshPlan{path: path, home: root, port: 2222, oldPorts: []int{22},
-			prepare: func(undo *[]func() error) error {
-				prepared = true
-				*undo = append(*undo, func() error { prepared = false; return nil })
-				return nil
-			},
-			apply: func(secure bool) error {
-				stage++
-				data, _ := os.ReadFile(path)
-				if !prepared || !strings.Contains(string(data), "Port 2222") || secure != (stage == 2) || strings.Contains(string(data), "PasswordAuthentication no") != secure {
-					t.Fatal("unsafe ordering")
-				}
-				if fail == stage {
-					return errors.New("simulated SSH failure")
-				}
-				return nil
-			}, recover: func() error { recovered = true; return nil }}
-		dir, e := p.run(SSHKey{Line: "ssh-ed25519 fixture"})
-		backup, _ := os.ReadFile(filepath.Join(dir, "sshd_config"))
-		if string(backup) != old {
-			t.Fatal("backup")
-		}
-		data, _ := os.ReadFile(path)
-		if fail != 0 {
-			if e == nil || string(data) != old || !recovered || prepared {
-				t.Fatal("rollback")
-			}
-			if _, e = os.Stat(filepath.Join(root, ".ssh")); !os.IsNotExist(e) {
-				t.Fatal("unexpected key")
-			}
-		} else {
-			if e != nil || stage != 2 {
-				t.Fatal(e)
-			}
-			for name, mode := range map[string]os.FileMode{".ssh": 0700, ".ssh/authorized_keys": 0600} {
-				st, e := os.Stat(filepath.Join(root, name))
-				if e != nil || st.Mode().Perm() != mode {
-					t.Fatal(name)
-				}
-			}
+		raw, _ := os.ReadFile(path)
+		if !strings.Contains(string(raw), "Port 2222") || strings.Contains(string(raw), "Port 22\n") == final || strings.Contains(string(raw), "PasswordAuthentication no") != final {
+			t.Fatal(string(raw))
 		}
 	}
+	for range 2 {
+		if e := s.restoreFiles(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	raw, _ := os.ReadFile(path)
+	st, _ := os.Stat(path)
+	if string(raw) != original || st.Mode().Perm() != 0644 {
+		t.Fatal("restore")
+	}
+	if os.WriteFile(filepath.Join(dir, digest([]byte(path))), []byte("tampered"), 0600) != nil || s.restoreFiles() == nil {
+		t.Fatal("digest")
+	}
 }
-
 func TestSSHDIncludePrecedence(t *testing.T) {
 	sshd, e := exec.LookPath("sshd")
 	if e != nil {

@@ -3291,3 +3291,7 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 更改 SSH 端口并仅允许密钥登录？	Change SSH port and require key login?
 SSH 备份目录	SSH backup directory
 用导入的凭证和端口更新当前节点？	Update this node with the imported credentials and port?
+保留当前连接，在新终端验证密钥登录。确认前不要关闭旧会话，超时会自动回滚。	Keep this session open. Verify key login in a new terminal before confirming. Timeout triggers automatic rollback.
+确认期限	Confirm before
+仅在新终端登录成功后输入 CONFIRM，其他输入回滚：	Type CONFIRM only after signing in from another terminal. Any other input rolls back:
+自动回滚倒计时	Automatic rollback in

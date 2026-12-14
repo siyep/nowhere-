@@ -8,12 +8,15 @@ import (
 	"io"
 	"os"
 	"strconv"
-	"strings"
+	"time"
 )
 
 func (t tuningCLI) ssh(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("tune ssh", flag.ContinueOnError)
 	fs.SetOutput(t.err)
+	stage := fs.String("stage", "", "prepare | commit")
+	dir := fs.String("backup-dir", "", "SSH backup")
+	rollback := fs.Bool("rollback", false, "restore backup")
 	port := fs.Int("port", 0, "SSH port")
 	file := fs.String("key-file", "", "OpenSSH public key file or -")
 	if err := fs.Parse(args); err != nil {
@@ -21,6 +24,18 @@ func (t tuningCLI) ssh(ctx context.Context, args []string) error {
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("usage: adam --yes tune ssh --port PORT --key-file FILE")
+	}
+	if *rollback {
+		*stage = "rollback"
+	}
+	if *stage == "commit" || *stage == "rollback" || *stage == "watchdog" {
+		if *dir == "" || *file != "" || *port != 0 {
+			return fmt.Errorf("use --backup-dir DIR")
+		}
+		return t.manager.FinishSSH(ctx, *dir, *stage)
+	}
+	if *stage != "" && *stage != "prepare" {
+		return fmt.Errorf("unknown SSH stage")
 	}
 	g := guide{t.out, t.ui, t.loc}
 	g.print("警告：仅为 root 导入公钥并禁用密码。请先开放云安全组新端口，保留当前会话与控制台，另开窗口验证密钥登录。")
@@ -76,17 +91,38 @@ func (t tuningCLI) ssh(ctx context.Context, args []string) error {
 	} else if !t.opts.AssumeYes {
 		return fmt.Errorf("explicit --yes required")
 	}
-	backup, e := t.manager.SSH(ctx, *port, key)
+	backup, deadline, e := t.manager.PrepareSSH(ctx, tuning.SSHOptions{Port: *port, Key: key, DisablePassword: true})
 	if backup != "" {
 		fmt.Fprintln(t.out, t.loc.T("SSH 备份目录"), backup)
 	}
 	if e != nil {
 		return e
 	}
-	host := "SERVER_IP"
-	if fields := strings.Fields(os.Getenv("SSH_CONNECTION")); len(fields) == 4 {
-		host = fields[2]
+	g.print("保留当前连接，在新终端验证密钥登录。确认前不要关闭旧会话，超时会自动回滚。")
+	fmt.Fprintf(t.out, "ssh -o PasswordAuthentication=no -p %d root@SERVER_IP\n", *port)
+	if *stage == "prepare" || !t.interactive() {
+		fmt.Fprintf(t.out, "%s %s\nadam tune ssh --stage commit --backup-dir %s\n", t.loc.T("确认期限"), deadline.Format(time.RFC3339), backup)
+		return nil
 	}
-	fmt.Fprintf(t.out, "ssh -p %d root@%s\n", *port, host)
-	return nil
+	if !t.confirmSSH(deadline) {
+		return t.manager.FinishSSH(ctx, backup, "rollback")
+	}
+	return t.manager.FinishSSH(ctx, backup, "commit")
+}
+func (t tuningCLI) confirmSSH(deadline time.Time) bool {
+	fmt.Fprintln(t.out, t.loc.T("仅在新终端登录成功后输入 CONFIRM，其他输入回滚："))
+	answer := make(chan bool, 1)
+	go func() { v, e := t.ui.Line(""); answer <- e == nil && v == "CONFIRM" }()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	defer fmt.Fprintln(t.out)
+	for time.Now().Before(deadline) {
+		fmt.Fprintf(t.out, "\r%s %3ds ", t.loc.T("自动回滚倒计时"), int(time.Until(deadline).Seconds()))
+		select {
+		case ok := <-answer:
+			return ok
+		case <-tick.C:
+		}
+	}
+	return false
 }
