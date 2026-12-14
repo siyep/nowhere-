@@ -161,7 +161,10 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		if *out == "" || len(ns) == 0 {
 			return errors.New("need nodes and --out")
 		}
-		return ns.Export(*out, fleet.SSH)
+		g.print("导出目录含明文凭证，请妥善保管，切勿公开分享。")
+		return ns.ExportWithWarnings(*out, fleet.SSH, func(format, name string) {
+			fmt.Fprintln(g.out, g.loc.T("已跳过不支持或缺少中转的链路"), format, name)
+		})
 	}
 	if n.Name != "" {
 		if i < 0 {

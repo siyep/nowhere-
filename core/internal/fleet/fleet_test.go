@@ -230,3 +230,20 @@ func TestLargeStream(t *testing.T) {
 type zeroes struct{}
 
 func (zeroes) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+func TestSkipUnavailableRelayAndQuote(t *testing.T) {
+	ns := sample()
+	ns[0], ns[1] = ns[1], ns[0]
+	line, e := quoteSurge("snell, x.org, 443, psk=a #b, version=5")
+	if e != nil || !strings.Contains(line, `psk="a #b"`) {
+		t.Fatal(e)
+	}
+	dir := t.TempDir()
+	warned := false
+	if e := ns.render(dir, "mihomo", map[string][]row{"exit": {{"name": "old"}}}, func(_, n string) { warned = n == "exit" }); e != nil || !warned {
+		t.Fatal(e)
+	}
+	data, _ := os.ReadFile(dir + "/mihomo.yaml")
+	if strings.Contains(string(data), "exit-1") {
+		t.Fatal("unbound relay")
+	}
+}

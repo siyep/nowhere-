@@ -3354,3 +3354,5 @@ SSH 用户（默认 root）	SSH user (default root)
 R2 私密配置文件路径（留空使用环境变量）	Private R2 settings file (blank for environment)
 新的输出路径	New output path
 确认执行此操作？恢复会覆盖目标配置，备份按保留份数轮换。	Proceed? Restore overwrites target settings. Backup rotates older objects.
+导出目录含明文凭证，请妥善保管，切勿公开分享。	Exported files contain plaintext credentials. Keep the directory private.
+已跳过不支持或缺少中转的链路	Skipped an unsupported chain or missing relay

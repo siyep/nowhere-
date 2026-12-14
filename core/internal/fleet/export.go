@@ -15,6 +15,9 @@ import (
 type row = map[string]any
 
 func (ns Nodes) Export(dest string, r Remote) error {
+	return ns.ExportWithWarnings(dest, r, func(string, string) {})
+}
+func (ns Nodes) ExportWithWarnings(dest string, r Remote, warn func(string, string)) error {
 	if err := ns.Validate(); err != nil {
 		return err
 	}
@@ -61,39 +64,53 @@ func (ns Nodes) Export(dest string, r Remote) error {
 			}
 			groups[n.Name] = rows
 		}
-		if e := ns.render(tmp, format, groups); e != nil {
+		if e := ns.render(tmp, format, groups, warn); e != nil {
 			return e
 		}
 	}
 	return os.Rename(tmp, dest)
 }
-func (ns Nodes) render(dir, format string, groups map[string][]row) error {
-	var proxies, egern []row
+func (ns Nodes) render(dir, format string, groups map[string][]row, warn func(string, string)) error {
+	proxies, egern := []row{}, []row{}
 	var names, enames []string
 	var surge strings.Builder
 	surge.WriteString("[Proxy]\n")
+	// Resolve the entire graph before emitting references. Inventory order is arbitrary.
+	labels := map[string][]string{}
+	for _, n := range ns {
+		for i := range groups[n.Name] {
+			labels[n.Name] = append(labels[n.Name], fmt.Sprintf("%s-%d", n.Name, i+1))
+		}
+	}
 	for _, n := range ns {
 		via := ""
-		if n.Via != "" {
-			via = n.Via + "-1"
-		}
-		available := true
 		for hop := n.Via; hop != ""; hop = ns[ns.Find(hop)].Via {
-			if len(groups[hop]) == 0 {
-				available = false
+			if len(labels[hop]) == 0 {
+				warn(format, n.Name)
+				delete(labels, n.Name)
 				break
 			}
 		}
-		if !available {
+		if len(labels[n.Name]) == 0 {
 			continue
 		}
+		if n.Via != "" {
+			via = labels[n.Via][0]
+			if format == "surge" {
+				warn("egern", n.Name)
+			}
+		}
 		for i, p := range groups[n.Name] {
-			name := fmt.Sprintf("%s-%d", n.Name, i+1)
+			name := labels[n.Name][i]
 			names = append(names, name)
 			switch format {
 			case "surge":
 				v := p["value"].(string)
-				fmt.Fprintf(&surge, "%s = %s", name, v)
+				line, err := quoteSurge(v)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&surge, "%s = %s", name, line)
 				if via != "" {
 					fmt.Fprintf(&surge, ", underlying-proxy=%s", via)
 				} else if proxy := egernProxy(name, v); proxy != nil {
@@ -165,6 +182,9 @@ func egernProxy(name, v string) row {
 	params := map[string]string{}
 	for _, s := range a[3:] {
 		k, v, _ := strings.Cut(s, "=")
+		if strings.HasPrefix(v, "\"") {
+			v, _ = strconv.Unquote(v)
+		}
 		params[k] = v
 	}
 	switch a[0] {
@@ -182,4 +202,40 @@ func egernProxy(name, v string) row {
 		return row{"shadowsocks": p}
 	}
 	return nil
+}
+
+// Generated names contain only safe ASCII. Quote individual Surge option
+// values (never the entire assignment) and reject additional directives.
+func quoteSurge(v string) (string, error) {
+	a := strings.Split(v, ", ")
+	invalid := errors.New("invalid Surge options")
+	if len(a) < 5 || a[0] != "ss" && a[0] != "snell" || strings.ContainsAny(a[1], " ,#;\"") {
+		return "", invalid
+	}
+	port, e := strconv.ParseUint(a[2], 10, 16)
+	if e != nil || port == 0 {
+		return "", invalid
+	}
+	for i := 3; i < len(a); i++ {
+		k, value, ok := strings.Cut(a[i], "=")
+		if !ok || strings.Contains(value, ",") {
+			return "", invalid
+		}
+		switch k {
+		case "psk", "password", "version", "mode", "reuse", "encrypt-method", "udp-relay", "tfo":
+		default:
+			return "", invalid
+		}
+		if strings.HasPrefix(value, "\"") {
+			value, e = strconv.Unquote(value)
+			if e != nil || strings.ContainsAny(value, "\n\r\x00") {
+				return "", invalid
+			}
+		}
+		if strings.ContainsAny(value, " #;\t\"\\") {
+			value = strconv.Quote(value)
+		}
+		a[i] = k + "=" + value
+	}
+	return strings.Join(a, ", "), nil
 }
