@@ -97,7 +97,7 @@ adam fleet restore --node exit --object OBJECT --new-ip 203.0.113.42 --config /r
 adam fleet schedule --hour 3 --config /root/r2.json --yes
 ```
 
-`edit` 使用与 add 相同的字段，删除用 `remove --node NAME`。`--canary-only` 只升级首台供观察。用 `--canary` 逐台执行，每台升级前记录运行状态，升级后检查 doctor，出错即停。离线导出生成四份含凭证的私密配置。Surge、Mihomo 和 sing-box 自动绑定中转首个兼容入口，缺少中转时跳过相关落地节点。Egern 导出直连 Shadowsocks 和最高 v5 的 Snell。
+`edit` 使用与 add 相同的字段，删除用 `remove --node NAME`。`--canary-only` 只升级首台供观察。用 `--canary` 逐台执行，每台升级前记录运行状态，升级后检查 doctor，出错即停。离线导出生成四份含凭证的私密配置。Surge、Mihomo 和 sing-box 自动绑定中转首个兼容入口，缺少中转时跳过相关落地节点。Egern 2.22.0 及以上支持 Shadowsocks 和 Snell v1–v6。Snell v6 导出的 `mode` 须与服务端一致（`default`、`unshaped` 或 `unsafe-raw`）。多跳中转链通过 `prev_hop` 逐级绑定上一跳在 Egern 中的首个兼容条目。中转没有兼容条目时，Adam 跳过依赖它的节点并提示。
 
 R2 私密 JSON 文件设为 0600，字段为 Account、Bucket、Prefix、Access、Secret、Passphrase（至少 16 字节）、Keep（每节点默认 7 份）。可通过 R2_ACCOUNT_ID、R2_BUCKET、R2_PREFIX、R2_ACCESS_KEY_ID、R2_SECRET_ACCESS_KEY、ADAM_BACKUP_PASSPHRASE、R2_KEEP 覆盖。root 定时任务依赖 /etc/cron.d，需绝对路径和完整配置文件，小时填 -1 取消。请另存口令。主节点上传前按 v1 格式用 AES-256-GCM 分块加密并绑定源节点及对象名，不兼容未带版本的开发期备份，下载时解密到新建的 0600 文件。恢复会覆盖目标配置。本地 `adam restore FILE --new-ip IP` 改写公网 IP、网卡绑定并按目标架构补装缺少的核心。确认目标后再用 `--non-interactive --yes`。
 
