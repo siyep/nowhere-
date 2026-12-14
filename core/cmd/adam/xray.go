@@ -722,7 +722,7 @@ func xrayMenuStatus(loc i18n.Localizer) (string, map[string]string) {
 
 func (x xrayCLI) coreOptions(ctx context.Context, args []string) error {
 	fs := x.flags("options")
-	tag := fs.String("tag", "", "inbound")
+
 	raw := fs.String("json", "", "options object")
 	reset := fs.Bool("reset", false, "restore defaults")
 	if err := fs.Parse(args); err != nil {
@@ -730,28 +730,19 @@ func (x xrayCLI) coreOptions(ctx context.Context, args []string) error {
 	}
 	if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
 		g := guide{x.out, x.ui, x.loc}
-		scope, e := g.choose("Xray 核心选项", "0", choice{"global", "全局：DNS、路由、日志、UDP、出站 mux、分片和噪声、sockopt"}, choice{"node", "单节点：嗅探与入站 sockopt"}, choice{"0", "返回"})
-		if e != nil || scope == "0" {
-			return e
-		}
-		if scope == "node" {
-			*tag, e = x.selectNode(ctx, nil)
-			if e != nil || *tag == "" {
-				return e
-			}
-			fmt.Fprintln(x.out, `{"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true},"sockopt":{"tcpKeepAliveIdle":60}}`)
-		} else {
-			fmt.Fprintln(x.out, `{"loglevel":"warning","domainStrategy":"AsIs","udp":true,"mux":0,"fragment":false,"noise":false,"dns":{"servers":["1.1.1.1"],"queryStrategy":"UseIP","disableCache":false},"sockopt":{"tcpFastOpen":false}}`)
-		}
+		g.heading("Xray 核心选项")
+		g.print("设置全局生效。嗅探用于全部节点，UDP 开关只控制默认直连，住宅出口与 CN 屏蔽优先。")
+		fmt.Fprintln(x.out, `{"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true},"loglevel":"warning","domainStrategy":"AsIs","udp":true,"mux":0,"fragment":false,"noise":false,"sockopt":{"tcpFastOpen":false}}`)
+		var e error
 		*raw, e = g.line("输入完整 JSON 替换该范围选项，{} 重置，回车取消（不修改分享链接）：")
 		if e != nil || *raw == "" {
 			return e
 		}
 	}
-	if *reset && *raw == "" {
+	if *reset && *raw == "" && fs.NArg() == 0 {
 		*raw = "{}"
 	} else if *reset || *raw == "" || fs.NArg() != 0 {
-		return errors.New("adam xray options [--tag TAG] --json JSON | --reset")
+		return errors.New("adam xray options --json JSON | --reset")
 	}
-	return xray.SetOptions(ctx, x.control, *tag, []byte(*raw))
+	return xray.SetOptions(ctx, x.control, []byte(*raw))
 }

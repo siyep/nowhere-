@@ -274,6 +274,13 @@ func reconcile(ctx context.Context, ctl service.Controller, minCertDays int, rep
 }
 
 func baseChanges(forwards []inbound, blockChina bool, gid int) ([]fileChange, error) {
+	o, e := readOptions()
+	if e != nil {
+		return nil, e
+	}
+	return stageBase(forwards, blockChina, gid, o)
+}
+func stageBase(forwards []inbound, blockChina bool, gid int, o options) ([]fileChange, error) {
 	var changes []fileChange
 	base, err := renderBase(forwards, blockChina, hasData("geoip.dat"), hasData("geosite.dat"))
 	if err != nil {
@@ -284,7 +291,10 @@ func baseChanges(forwards []inbound, blockChina bool, gid int) ([]fileChange, er
 		return nil, err
 	}
 	var exits []byte
-	base, err = configuredBase(base, xs)
+	base, err = routeExits(base, xs)
+	if err == nil {
+		base, err = o.base(base, len(xs) > 0)
+	}
 	if err != nil {
 		return nil, err
 	}

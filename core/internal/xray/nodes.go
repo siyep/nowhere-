@@ -517,6 +517,16 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 }
 
 func publishNode(ctx context.Context, ctl service.Controller, n node, gid int, document []byte, changes []fileChange) error {
+	o, err := readOptions()
+	if err != nil {
+		return err
+	}
+	if o.Sniff != nil {
+		document, err = o.node(document)
+		if err != nil {
+			return err
+		}
+	}
 	fragment, err := stageFile(fragmentPath(n.tag), 0o640, gid, document)
 	if err != nil {
 		return err

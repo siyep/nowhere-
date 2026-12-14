@@ -89,6 +89,9 @@ func restoreChanges(applied []fileChange) error {
 // applyConfiguration owns the transaction across persisted metadata, generated
 // fragments and service activation. Callers hold configLock.
 func applyConfiguration(ctx context.Context, ctl service.Controller, gid int, changes []fileChange) (result error) {
+	return activateConfiguration(ctx, ctl, gid, changes, false)
+}
+func activateConfiguration(ctx context.Context, ctl service.Controller, gid int, changes []fileChange, prepared bool) (result error) {
 	var applied []fileChange
 	managed := ctl.Init != "none"
 	running := managed && ctl.Control(ctx, "is-active", unit) == nil
@@ -126,16 +129,18 @@ func applyConfiguration(ctx context.Context, ctl service.Controller, gid int, ch
 	if err != nil {
 		return err
 	}
-	values, err := state()
-	if err != nil {
-		return err
-	}
-	base, err := baseChanges(forwards, values["XRAY_CN_BLOCK"] != "0", gid)
-	if err != nil {
-		return err
-	}
-	if err := applyChanges(base, &applied); err != nil {
-		return err
+	if !prepared {
+		values, err := state()
+		if err != nil {
+			return err
+		}
+		base, err := baseChanges(forwards, values["XRAY_CN_BLOCK"] != "0", gid)
+		if err != nil {
+			return err
+		}
+		if err := applyChanges(base, &applied); err != nil {
+			return err
+		}
 	}
 	if err := validateConfig(ctx, ctl, binary, binaryDir); err != nil {
 		return err

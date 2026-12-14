@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strings"
 )
 
 const optionsPath = configDir + "/core-options.json"
@@ -40,14 +41,11 @@ type options struct {
 	Socket *socketOptions `json:"sockopt,omitempty"`
 }
 
-func parseOptions(b []byte, node bool) (options, error) {
+func parseOptions(b []byte) (options, error) {
 	var o options
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if len(b) > 32768 || !json.Valid(b) || !bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) || d.Decode(&o) != nil {
-		return o, badOptions
-	}
-	if node && (o.Log != "" || o.Strategy != "" || o.DNS != nil || o.Mux != 0 || o.Fragment || o.Noise || o.UDP != nil) || !node && o.Sniff != nil {
 		return o, badOptions
 	}
 	if !slices.Contains([]string{"", "debug", "info", "warning", "error", "none"}, o.Log) || !slices.Contains([]string{"", "AsIs", "IPIfNonMatch", "IPOnDemand"}, o.Strategy) || o.Mux < 0 || o.Mux > 128 {
@@ -100,21 +98,32 @@ func (o options) base(b []byte, exits bool) ([]byte, error) {
 	if o.DNS != nil {
 		doc["dns"] = o.DNS
 	}
+	// Let explicit routes (including cnblock and residential exits) win.
+	rules := routing["rules"].([]any)
+	rules = slices.DeleteFunc(rules, func(v any) bool { return v.(object)["ruleTag"] == "adam-direct-udp" })
 	if o.UDP != nil && !*o.UDP {
-		routing["rules"] = append([]any{object{"type": "field", "network": "udp", "outboundTag": "block"}}, routing["rules"].([]any)...)
+		at := len(rules)
+		if at > 0 {
+			last := rules[at-1].(object)
+			if last["network"] == "tcp,udp" && last["outboundTag"] == "direct" {
+				at--
+			}
+		}
+		rules = slices.Insert(rules, at, any(object{"ruleTag": "adam-direct-udp", "type": "field", "network": "udp", "outboundTag": "block"}))
 	}
+	routing["rules"] = rules
 	mux := false
 	for _, item := range doc["outbounds"].([]any) {
 		out := item.(object)
 		if out["protocol"] == "vless" && o.Mux > 0 {
 			st, _ := out["streamSettings"].(object)
-			if st["security"] == "reality" {
+			if st["security"] == "reality" || visionFlow(out["settings"]) {
 				continue
 			}
 			out["mux"] = object{"enabled": true, "concurrency": o.Mux}
 			mux = true
 		}
-		if out["protocol"] != "freedom" {
+		if out["protocol"] != "freedom" || out["tag"] != "direct" {
 			continue
 		}
 		settings := object{}
@@ -136,23 +145,35 @@ func (o options) base(b []byte, exits bool) ([]byte, error) {
 	}
 	return formatted(doc)
 }
-func configuredBase(b []byte, xs []Exit) ([]byte, error) {
-	b, e := routeExits(b, xs)
-	if e != nil {
-		return nil, e
+func visionFlow(v any) bool {
+	switch x := v.(type) {
+	case object:
+		if flow, _ := x["flow"].(string); strings.HasPrefix(flow, "xtls-rprx-vision") {
+			return true
+		}
+		for _, child := range x {
+			if visionFlow(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range x {
+			if visionFlow(child) {
+				return true
+			}
+		}
 	}
+	return false
+}
+func readOptions() (options, error) {
 	raw, e := os.ReadFile(optionsPath)
 	if os.IsNotExist(e) {
-		return b, nil
+		return options{}, nil
 	}
 	if e != nil {
-		return nil, e
+		return options{}, e
 	}
-	o, e := parseOptions(raw, false)
-	if e != nil {
-		return nil, e
-	}
-	return o.base(b, len(xs) > 0)
+	return parseOptions(raw)
 }
 func (o options) node(b []byte) ([]byte, error) {
 	var doc object
@@ -163,56 +184,69 @@ func (o options) node(b []byte) ([]byte, error) {
 	if len(ins) == 0 {
 		return nil, badOptions
 	}
-	for i, v := range ins {
-		in, _ := v.(object)
-		if in == nil {
-			return nil, badOptions
-		}
-		if i == 0 {
-			if o.Sniff != nil {
-				in["sniffing"] = o.Sniff
-			} else {
-				in["sniffing"] = object{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}
-			}
-		}
-		if in["port"] == nil {
-			continue
-		}
-		st, _ := in["streamSettings"].(object)
-		if o.Socket != nil {
-			if st == nil {
-				st = object{}
-				in["streamSettings"] = st
-			}
-			st["sockopt"] = o.Socket
-		} else {
-			delete(st, "sockopt")
-		}
+	in, ok := ins[0].(object)
+	if !ok {
+		return nil, badOptions
+	}
+	if o.Sniff != nil {
+		in["sniffing"] = o.Sniff
+	} else {
+		in["sniffing"] = object{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}
 	}
 	return formatted(doc)
 }
-func SetOptions(ctx context.Context, ctl service.Controller, tag string, b []byte) error {
-	if tag != "" && !validTag(tag) {
-		return badOptions
-	}
-	o, e := parseOptions(b, tag != "")
+
+func SetOptions(ctx context.Context, ctl service.Controller, b []byte) error {
+	o, e := parseOptions(b)
 	if e != nil {
 		return e
 	}
 	return withConfig(ctx, func(gid int) error {
-		var ch fileChange
-		var e error
-		if tag == "" {
-			ch, e = stageFile(optionsPath, 0600, 0, b)
-		} else {
-			ch, e = stageFile(fragmentPath(tag), 0640, gid, nil)
-			if e == nil {
-				ch.after, e = o.node(ch.before)
-			}
-		}
+		prev, e := readOptions()
 		if e != nil {
 			return e
 		}
-		return applyConfiguration(ctx, ctl, gid, []fileChange{ch})
+		var fields object
+		if e = json.Unmarshal(b, &fields); e != nil {
+			return e
+		}
+		if len(fields) == 0 {
+			b = nil
+		}
+		ch, e := stageFile(optionsPath, 0600, 0, b)
+		if e != nil {
+			return e
+		}
+		changes := []fileChange{ch}
+		if prev.Sniff != nil || o.Sniff != nil {
+			nodes, e := loadNodes()
+			if e != nil {
+				return e
+			}
+			for _, n := range nodes {
+				c, e := stageFile(fragmentPath(n.tag), 0640, gid, nil)
+				if e != nil {
+					return e
+				}
+				c.after, e = o.node(c.before)
+				if e != nil {
+					return e
+				}
+				changes = append(changes, c)
+			}
+		}
+		forwards, e := forwardRules()
+		if e != nil {
+			return e
+		}
+		values, e := state()
+		if e != nil {
+			return e
+		}
+		base, e := stageBase(forwards, values["XRAY_CN_BLOCK"] != "0", gid, o)
+		if e != nil {
+			return e
+		}
+		return activateConfiguration(ctx, ctl, gid, append(changes, base...), true)
 	})
 }
