@@ -49,13 +49,16 @@ func contractRouting(t *testing.T, args []string) {
 	f.chmod(0600, "/etc/adam-xray/nodes/owner.env")
 	f.success(f.command("chown", "65534", "/etc/adam-xray/nodes/owner.env"))
 	f.chmod(02640, "/etc/snell/ports/1234.conf")
+	f.chmod(0700, "/etc/nowhere", "/etc/adam-xray", "/etc/snell", "/etc/snell/ports")
+	f.chmod(0600, "/etc/nowhere/nowhere.env")
 	f.success(f.save(tmp+"/doctor", false, f.command(tmp+"/adam", "doctor", "--json")))
 	f.success(f.save(tmp+"/doctor-short", false, f.command(tmp+"/adam", "doctor", "-j")))
 	f.success(f.grep("", "-Fxq", "{", tmp+"/doctor-short"))
 	f.success(f.grep("", "-Fq", "\"state\": \"unconfigured\"", tmp+"/doctor-short"))
 	f.success(f.grep("", "-Fq", "\"state\": \"unconfigured\"", tmp+"/doctor"))
+	f.success(f.grep("", "-Fq", `"perm_issue_count": 3`, tmp+"/doctor"))
 	for _, issue = range []string{"/etc/snell/ports/1234.conf", "/etc/adam-xray/nodes/perms.env", "/etc/adam-xray/nodes/owner.env"} {
-		f.success(f.grep("", "-Fq", "\""+issue+"\"", tmp+"/doctor"))
+		f.reject(f.grep("", "-Fq", issue, tmp+"/doctor"), "monitoring JSON exposed a permission issue path")
 	}
 	f.reject(f.grep("", "-Fq", "\"/var/lib/adam-caddy\"", tmp+"/doctor"), "unexpected result for grep -Fq '\"/var/lib/adam-caddy\"' \"$tmp/doctor\";")
 	f.reject(f.save(tmp+"/unknown", false, f.commandWith(nil, "", true, tmp+"/adam", "invalid-command")), "unexpected result for \"$tmp/adam\" invalid-command > \"$tmp/unknown\" 2>&1;")

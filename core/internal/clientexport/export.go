@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +29,7 @@ type snellNode struct {
 }
 
 type inventory struct {
+	relay   bool
 	host    string
 	xray    []xrayNode
 	snell   []snellNode
@@ -39,12 +41,29 @@ func Render(ctx context.Context, format, root, version string) (string, error) {
 }
 
 func RenderWithWarnings(ctx context.Context, format, root, version string, skipped func(string)) (string, error) {
+	return RenderVia(ctx, format, root, version, "", skipped)
+}
+func RenderVia(ctx context.Context, format, root, version, relay string, skipped func(string)) (string, error) {
 	switch format {
 	case "mihomo", "clash", "singbox", "sing-box", "surge":
 	default:
 		return "", fmt.Errorf("%w %q", ErrFormat, format)
 	}
 	st := load(ctx, root)
+	if relay != "" {
+		host, p, e := net.SplitHostPort(relay)
+		port := parsePort(p)
+		if e != nil || !config.IsSafeHost(host) || port == 0 {
+			return "", fmt.Errorf("expected relay host:port")
+		}
+		st.relay, st.host = true, host
+		for i := range st.xray {
+			st.xray[i].port = port
+		}
+		for i := range st.snell {
+			st.snell[i].host, st.snell[i].port = host, port
+		}
+	}
 	supported := st.xray[:0]
 	for _, node := range st.xray {
 		v := node.values

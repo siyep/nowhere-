@@ -389,12 +389,16 @@ func (w *portalWizard) realmAdvanced(edit bool) {
 		return
 	}
 	for _, option := range []choice{
-		{"send-proxy", "向目标发送 Proxy Protocol v2（send_proxy）？"},
+		{"send-proxy", "向目标发送 PROXY Protocol？"},
 		{"accept-proxy", "接收来源 Proxy Protocol（accept_proxy）？"},
 		{"send-mptcp", "启用出站 MPTCP（send_mptcp）？"},
 		{"accept-mptcp", "启用入站 MPTCP（accept_mptcp）？"},
 	} {
 		enabled := w.confirm(option.label, w.v[option.value] == "1")
+		if enabled && option.value == "send-proxy" {
+			w.print("警告：后端必须支持所选的 PROXY Protocol 版本，否则连接会失败。")
+			w.choose("send-proxy-version", "PROXY Protocol", "2", choice{"1", "v1 (TCP)"}, choice{"2", "v2"})
+		}
 		if edit {
 			w.v[option.value] = "0"
 			if enabled {

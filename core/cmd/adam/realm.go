@@ -98,6 +98,8 @@ func (r realmCLI) run(action string, args []string) error {
 	case "logs":
 		g := guide{r.output, r.ui, r.loc}
 		return g.serviceLogs(r.ui.IsTerminal() && !r.opts.NonInteractive, "实时日志（Ctrl+C 返回）", realm.ServiceLogs, r.control)
+	case "doctor":
+		return realm.TestConnections(ctx, r.output)
 	case "test":
 		if interactive {
 			rules, err := realm.Rules()
@@ -465,7 +467,7 @@ var realmRuleFlags = []struct {
 	{"through", "RULE_THROUGH", false},
 	{"interface", "RULE_OUT_IF", false},
 	{"listen-interface", "RULE_IN_IF", false},
-	{"send-proxy", "RULE_SEND_PROXY", true},
+	{"send-proxy", "RULE_SEND_PROXY", true}, {"send-proxy-version", "RULE_SEND_PROXY_VERSION", false},
 	{"accept-proxy", "RULE_ACCEPT_PROXY", true},
 	{"send-mptcp", "RULE_SEND_MPTCP", true},
 	{"accept-mptcp", "RULE_ACCEPT_MPTCP", true},
@@ -538,6 +540,12 @@ func (r realmCLI) changeRules(ctx context.Context, action string, args []string)
 			}
 		}
 	})
+	if fields["RULE_SEND_PROXY_VERSION"] != "" && fields["RULE_SEND_PROXY"] == "" {
+		fields["RULE_SEND_PROXY"] = "1"
+	}
+	if fields["RULE_SEND_PROXY"] == "1" {
+		fmt.Fprintln(r.control.Runner.Err, r.loc.T("警告：后端必须支持所选的 PROXY Protocol 版本，否则连接会失败。"))
+	}
 	if value := fields["RULE_PROTO"]; value != "" && value != "tcp" && value != "udp" && value != "both" {
 		return fmt.Errorf("Realm protocol must be tcp, udp or both")
 	}

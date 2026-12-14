@@ -76,6 +76,12 @@ func (x xrayCLI) pairedWizard(ctx context.Context, n *xray.NodeOptions) error {
 			if err != nil {
 				return err
 			}
+			if leg == "reality" && name != sni && xray.Cloudflare(ctx, name) {
+				name, err = x.retrySNI(ctx)
+				if err != nil {
+					return err
+				}
+			}
 			if name != sni {
 				n.DownloadSNI = name
 				sni = name

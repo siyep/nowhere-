@@ -94,6 +94,17 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return topMenu(opts, langFile, loc, stdout, stderr)
 	}
 	action, rest := opts.Args[0], opts.Args[1:]
+	if (action == "status" || action == "zt") && (slices.Contains(rest, "--json") || slices.Contains(rest, "-j")) {
+		rep := doctor.Collect(doctor.Options{CoreVersion: CoreVersion, RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")})
+		if json.NewEncoder(stdout).Encode(struct {
+			Schema   int                   `json:"schema_version"`
+			Version  string                `json:"script_version"`
+			Services doctor.ServicesReport `json:"services"`
+		}{rep.SchemaVersion, CoreVersion, rep.Services}) != nil {
+			return 1
+		}
+		return 0
+	}
 
 	if (action == "maintain" || action == "watchdog") && len(rest) == 1 && rest[0] == "--scheduled" {
 		return handleMaintenanceJob(action, io.Discard, io.Discard)
@@ -167,7 +178,7 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return 0
 
 	case "doctor":
-		asJSON := len(rest) > 0 && (rest[0] == "--json" || rest[0] == "-j")
+		asJSON := slices.Contains(rest, "--json") || slices.Contains(rest, "-j")
 		rep := doctor.Collect(doctor.Options{
 			CoreVersion:      CoreVersion,
 			TargetNWVersion:  TargetNWVersion,
@@ -175,6 +186,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			RootPrefix:       os.Getenv("ADAM_ROOT_PREFIX"),
 			InspectListeners: !asJSON,
 		})
+		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			rep.CheckNetwork(slices.Contains(rest, "--nearby"))
+		}
 		if asJSON {
 			js, err := rep.ToJSON()
 			if err != nil {
@@ -189,6 +203,15 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			guide{stdout, ui, loc}.doctor(rep)
 		} else {
 			printDoctorText(stdout, rep, loc)
+		}
+		for i, ip := range rep.ExitIPs {
+			fmt.Fprintf(stdout, "Xray #%d IP=%s\n", i+1, ip)
+		}
+		for _, d := range rep.Reality {
+			fmt.Fprintf(stdout, "REALITY :%d TLS1.3=%t H2=%t %s=%t HTTP=%d %s=%t %dms alt=%t\n", d.Port, d.TLS13, d.H2, loc.T("证书有效"), d.Valid, d.HTTP, loc.T("重定向"), d.Redirect, d.Millis, d.Alternate)
+		}
+		for _, b := range rep.Realm {
+			fmt.Fprintf(stdout, "Realm :%d TCP=%t RTT=%dms\n", b.Port, b.Reachable, b.RTT)
 		}
 		return 0
 

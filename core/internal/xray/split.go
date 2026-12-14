@@ -81,7 +81,7 @@ func splitFragment(ctx context.Context, n *node, o NodeOptions, inner object) ([
 		if leg == "reality" {
 			if reality == nil {
 				var err error
-				reality, err = newReality(ctx, v, o.SNI, o.MLDSA == "on")
+				reality, err = newReality(ctx, v, o.SNI, o.MLDSA == "on", o.Credentials)
 				if err != nil {
 					return nil, err
 				}
@@ -161,6 +161,14 @@ func syncSplit(n node, doc object) error {
 				rs[k] = val
 			}
 			rs["target"], rs["serverNames"] = net.JoinHostPort(leg.SNI, "443"), []string{leg.SNI}
+			if leg.SNI == v["N_SNI"] {
+				if all := v["N_SERVER_NAMES"]; all != "" {
+					rs["serverNames"] = strings.Split(all, ",")
+				}
+				if dest := v["N_REALITY_TARGET"]; dest != "" {
+					rs["target"] = dest
+				}
+			}
 			rs["shortIds"] = strings.Split(v["N_SIDS"], ",")
 			s["security"], s["realitySettings"] = "reality", rs
 			delete(s, "tlsSettings")

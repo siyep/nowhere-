@@ -55,6 +55,9 @@ func (i inventory) mihomo(version string) (string, error) {
 				continue
 			}
 		}
+		if i.relay {
+			host, port = i.host, node.port
+		}
 		fp := first(n["N_FP"], "chrome")
 		if dual && (reality || down.Reality) {
 			fp = "chrome"

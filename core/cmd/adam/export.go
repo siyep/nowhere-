@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,23 @@ import (
 
 func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	var format string
+	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.StringVar(&format, "format", "", "mihomo, singbox, surge")
+	override := fs.String("override-addr", "", "relay host:port")
+	raw := fs.Bool("raw", false, "print only client entries")
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		format, args = args[0], args[1:]
+	}
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return 1
+	}
+	args = nil
+	if format != "" {
+		args = []string{format}
+	} else if *raw {
+		return 1
+	}
 	ui := opts.prompter(stderr)
 	interactive := ui.IsTerminal() && !opts.NonInteractive
 	switch len(args) {
@@ -55,9 +73,12 @@ func handleClientExport(args []string, stdout, stderr io.Writer, opts cliOpts, l
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	version := strings.TrimSuffix(CoreVersion, "-core")
-	data, err := clientexport.RenderWithWarnings(ctx, format, root, version, func(name string) {
+	data, err := clientexport.RenderVia(ctx, format, root, version, *override, func(name string) {
 		fmt.Fprintf(stderr, "%s %q (%s)\n", loc.T("已跳过不兼容的 XHTTP 分离节点，请使用 Xray 分享链接。当前导出格式不支持该组合或附加加密。"), name, format)
 	})
+	if err == nil && *raw {
+		data, err = clientexport.Raw(format, data)
+	}
 	if err == nil {
 		_, err = io.WriteString(stdout, data)
 	}

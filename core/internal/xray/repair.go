@@ -3,11 +3,14 @@ package xray
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,9 +56,26 @@ func (c fileChange) write(data []byte) error {
 	if err := config.WriteAtomic(c.path, data, c.mode); err != nil {
 		return err
 	}
+	if c.path == fragmentDir+"/01-exits.json" {
+		return protectExitFile(c.path, c.gid)
+	}
 	return service.ProtectPath(c.path, c.mode, c.gid)
 }
 
+func protectExitFile(path string, gid int) error {
+	account, err := user.Lookup(unit)
+	if err != nil {
+		return err
+	}
+	uid, err := strconv.Atoi(account.Uid)
+	if err != nil || uid == 0 {
+		return invalidExit
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		return err
+	}
+	return os.Chown(path, uid, gid)
+}
 func configureDir(dir string, mode os.FileMode, gid int) error {
 	if err := os.Mkdir(dir, mode); err != nil && !os.IsExist(err) {
 		return err
@@ -259,6 +279,36 @@ func baseChanges(forwards []inbound, blockChina bool, gid int) ([]fileChange, er
 	if err != nil {
 		return nil, err
 	}
+	xs, err := Exits()
+	if err != nil {
+		return nil, err
+	}
+	var exits []byte
+	if len(xs) > 0 {
+		base, err = routeExits(base, xs)
+		if err != nil {
+			return nil, err
+		}
+		var doc object
+		if err = json.Unmarshal(base, &doc); err != nil {
+			return nil, err
+		}
+		outs := doc["outbounds"].([]any)
+		exits, err = formatted(object{"outbounds": outs[2:]})
+		if err != nil {
+			return nil, err
+		}
+		doc["outbounds"] = outs[:2]
+		base, err = formatted(doc)
+		if err != nil {
+			return nil, err
+		}
+	}
+	extra, err := stageFile(fragmentDir+"/01-exits.json", 0600, gid, exits)
+	if err != nil {
+		return nil, err
+	}
+	changes = append(changes, extra)
 	var forwardJSON []byte
 	if len(forwards) > 0 {
 		forwardJSON, err = formatted(map[string][]inbound{"inbounds": forwards})
@@ -285,6 +335,9 @@ func validateConfig(ctx context.Context, ctl service.Controller, executable, ass
 	testCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	runner := ctl.Runner
+	if _, e := os.Stat(exitsPath); e == nil {
+		runner.Out, runner.Err = nil, nil
+	}
 	runner.Env = append(append([]string{}, runner.Env...), "XRAY_LOCATION_ASSET="+assets)
 	if err := runner.Run(testCtx, executable, "run", "-test", "-confdir", fragmentDir); err != nil {
 		return fmt.Errorf("Xray configuration validation failed: %w", err)
@@ -343,6 +396,12 @@ func protectPaths(gid int, repair bool) error {
 			if !entry.Type().IsRegular() {
 				if dir == fragmentDir {
 					return fmt.Errorf("Xray configuration fragment must be a regular file: %s", entry.Name())
+				}
+				continue
+			}
+			if dir == fragmentDir && entry.Name() == "01-exits.json" {
+				if err := protectExitFile(filepath.Join(dir, entry.Name()), gid); err != nil {
+					return err
 				}
 				continue
 			}

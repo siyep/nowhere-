@@ -46,6 +46,10 @@ func handleXray(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.
 	} else {
 		err = screen.run(args[0], args[1:])
 	}
+	if errors.Is(err, errWizardCanceled) {
+		fmt.Fprintln(stderr, loc.T("已取消"))
+		return 0
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -124,7 +128,7 @@ func (x xrayCLI) run(action string, args []string) error {
 		}
 		return xray.Health(ctx, x.control)
 	case "help", "--help", "-h":
-		fmt.Fprintln(x.out, "adam xray install|update|add|edit|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
+		fmt.Fprintln(x.out, "adam xray install|update|add|import|edit|outbound|list|links|delete|health|repair|restart|status|logs|cnblock|fwd|uninstall")
 		return nil
 	}
 	if os.Geteuid() != 0 || os.Getenv("ADAM_ROOT_PREFIX") != "" {
@@ -134,6 +138,20 @@ func (x xrayCLI) run(action string, args []string) error {
 	case "install", "update":
 		return x.install(ctx, action, args)
 	case "add":
+		return x.add(ctx, args)
+	case "outbound":
+		return x.exits(ctx, args)
+	case "import":
+		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
+			var err error
+			args, err = x.credentialSource()
+			if err != nil || len(args) == 0 {
+				return err
+			}
+		}
+		if len(args) == 0 {
+			return fmt.Errorf("use xray import --credentials FILE")
+		}
 		return x.add(ctx, args)
 	case "edit":
 		return x.edit(ctx, args)
@@ -421,6 +439,8 @@ func (x xrayCLI) mldsaFlag(fs *flag.FlagSet, mode *string) {
 func (x xrayCLI) add(ctx context.Context, args []string) error {
 	var n xray.NodeOptions
 	fs := x.flags("add")
+	creds := credentialFlags(fs)
+	fs.BoolVar(&n.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &n.MLDSA)
 	x.fallbackFlags(fs, &n.Fallback)
 	fs.StringVar(&n.Tag, "tag", "", "node identifier")
@@ -453,6 +473,11 @@ func (x xrayCLI) add(ctx context.Context, args []string) error {
 	dns.flags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var importErr error
+	n.Credentials, importErr = creds()
+	if importErr != nil {
+		return importErr
 	}
 	if fs.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
@@ -573,6 +598,8 @@ func (x xrayCLI) selectNode(ctx context.Context, args []string) (string, error) 
 func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	var edit xray.NodeEdit
 	fs := x.flags("edit")
+	creds := credentialFlags(fs)
+	fs.BoolVar(&edit.AllowCloudflare, "allow-cloudflare", false, x.loc.T("允许 Cloudflare 伪装域名（可能被滥用为公共中转）"))
 	x.mldsaFlag(fs, &edit.MLDSA)
 	x.fallbackFlags(fs, &edit.Fallback)
 	tag := fs.String("tag", "", "node tag")
@@ -592,6 +619,11 @@ func (x xrayCLI) edit(ctx context.Context, args []string) error {
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	var importErr error
+	edit.Credentials, importErr = creds()
+	if importErr != nil {
+		return importErr
 	}
 	positional = append(positional, fs.Args()...)
 	if len(positional) > 0 || *tag == "" {
@@ -618,6 +650,7 @@ func (x xrayCLI) menu() error {
 		{"set-host", "修改分享链接用的公网地址"}, {"uninstall", "卸载 Xray"},
 		{"cnblock", "大陆流量拦截（geoip:cn / geosite:cn → 拦截）开 / 关"},
 		{"fwd", "端口转发（dokodemo-door）"}, {"edit", "编辑 / 热轮换节点（换 SNI / 轮换 shortId / 换指纹 / 换端口）"},
+		{"import", "导入单节点凭证（保留 UUID / 私钥 / 端口）"}, {"outbound", "出站路由（默认失败断开，直连回退会暴露本机 IP）"},
 	}
 	if x.opts.NonInteractive {
 		return x.run("help", nil)
@@ -661,7 +694,9 @@ func (x xrayCLI) menu() error {
 			}
 			args = []string{answer}
 		}
-		if err := x.run(action, args); err != nil {
+		if err := x.run(action, args); errors.Is(err, errWizardCanceled) {
+			g.print("已取消")
+		} else if err != nil {
 			fmt.Fprintln(x.control.Runner.Err, err)
 		}
 		if err := g.pause(); err != nil {

@@ -67,6 +67,8 @@ func (t tuningCLI) run(action string, args []string) error {
 		return fmt.Errorf("system tuning requires root on the live host")
 	}
 	switch action {
+	case "ssh":
+		return t.ssh(ctx, args)
 	case "tcp", "tcpfit", "tcpfit-update":
 		return t.tcpfit(ctx, action == "tcpfit-update", args)
 	case "dns":
@@ -556,6 +558,7 @@ func (t tuningCLI) menu() error {
 		{"prefer", "IPv4 / IPv6 优先级"},
 		{"ipv6", "禁用 / 恢复 IPv6"},
 		{"status", "查看当前状态"},
+		{"ssh", "更改 SSH 端口并禁密码（root 公钥登录）"},
 	}
 	g := guide{t.out, t.ui, t.loc}
 	for {

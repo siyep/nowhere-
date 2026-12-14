@@ -199,6 +199,7 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 	if kind == "vision" {
 		choices = append(choices, choice{"fallback", "配置 VLESS 回落"})
 	}
+	choices = append(choices, choice{"credentials", "导入单节点凭证（保留 UUID / 私钥 / 端口）"})
 	selection, err := g.choose("请选择修改项", "0", append(choices, choice{"0", "取消"})...)
 	if err != nil {
 		return err
@@ -209,6 +210,16 @@ func (x xrayCLI) editNodeWizard(ctx context.Context, tag string) error {
 	case "0":
 		g.print("已取消")
 		return nil
+	case "credentials":
+		args, e := x.credentialSource()
+		if e != nil || len(args) == 0 {
+			return e
+		}
+		ok, e := g.confirm("用导入的凭证和端口更新当前节点？", false)
+		if e != nil || !ok {
+			return e
+		}
+		return x.edit(ctx, append([]string{tag}, args...))
 	case "sni":
 		if !reality {
 			return fmt.Errorf("%s", x.loc.T("仅 REALITY 节点支持更换 SNI"))

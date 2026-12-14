@@ -30,6 +30,8 @@ import (
 )
 
 type NodeOptions struct {
+	Credentials                                                      *Credentials
+	AllowCloudflare                                                  bool
 	Fallback                                                         Fallback
 	MLDSA                                                            string
 	Route, DownloadHost, DownloadSNI                                 string
@@ -44,6 +46,8 @@ type NodeOptions struct {
 }
 
 type NodeEdit struct {
+	Credentials                           *Credentials
+	AllowCloudflare                       bool
 	Fallback                              Fallback
 	MLDSA                                 string
 	DownloadListen                        int
@@ -129,11 +133,37 @@ func (o NodeOptions) HasReality() bool {
 }
 
 func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (string, error) {
+	if c := options.Credentials; c != nil {
+		if options.Type == "" {
+			options.Type = c.Type
+		}
+		if options.Port == 0 {
+			options.Port = c.Port
+		}
+		if options.Method == "" {
+			options.Method = c.Method
+		}
+		if options.SNI == "" && len(c.Names) > 0 {
+			options.SNI = c.Names[0]
+		}
+		if options.SNI == "" && c.Dest != "" {
+			h, _, _ := net.SplitHostPort(c.Dest)
+			if config.IsValidDomain(h) {
+				options.SNI = h
+			}
+		}
+		if err := c.validate(ctx, options.Type, options.Method, options.HasReality(), options.AllowCloudflare); err != nil {
+			return "", err
+		}
+	}
 	if options.HasReality() && (options.SNI == "" || options.SNI == "auto") {
 		options.SNI = selectRealitySite(ctx)
 	}
 	if err := normalizeNode(&options); err != nil {
 		return "", err
+	}
+	if options.HasReality() && !options.AllowCloudflare && (Cloudflare(ctx, options.SNI) || strings.HasSuffix(options.Route, "reality") && options.DownloadSNI != "" && Cloudflare(ctx, options.DownloadSNI)) {
+		return "", ErrCloudflare
 	}
 	err := withConfig(ctx, func(gid int) error {
 		if options.Tag == "" {
@@ -377,6 +407,10 @@ func generatedPair(ctx context.Context, command, authentication, first, second s
 
 func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte, error) {
 	values := n.settings
+	var creds Credentials
+	if options.Credentials != nil {
+		creds = *options.Credentials
+	}
 	settings := make(map[string]any)
 	inbound := map[string]any{
 		"tag": n.tag, "listen": options.Listen, "port": options.Port, "protocol": "vless", "settings": settings,
@@ -394,18 +428,24 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 		default:
 			return nil, fmt.Errorf("unsupported Shadowsocks 2022 method")
 		}
-		key := make([]byte, size)
-		rand.Read(key)
-		values["N_METHOD"], values["N_PASS"] = options.Method, base64.StdEncoding.EncodeToString(key)
+		values["N_METHOD"], values["N_PASS"] = options.Method, creds.Password
+		if creds.Password == "" {
+			key := make([]byte, size)
+			rand.Read(key)
+			values["N_PASS"] = base64.StdEncoding.EncodeToString(key)
+		}
 		settings["method"], settings["password"], settings["network"] = options.Method, values["N_PASS"], "tcp,udp"
 		inbound["protocol"] = "shadowsocks"
 		return formatted(map[string]any{"inbounds": []any{inbound}})
 	}
-	id := make([]byte, 16)
-	rand.Read(id)
-	id[6] = id[6]&0x0f | 0x40
-	id[8] = id[8]&0x3f | 0x80
-	values["N_UUID"] = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	values["N_UUID"] = creds.UUID
+	if creds.UUID == "" {
+		id := make([]byte, 16)
+		rand.Read(id)
+		id[6] = id[6]&0x0f | 0x40
+		id[8] = id[8]&0x3f | 0x80
+		values["N_UUID"] = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+	}
 	client := map[string]string{"id": values["N_UUID"]}
 	settings["clients"], settings["decryption"] = []any{client}, "none"
 	if options.Encryption != "" && options.Encryption != "none" {
@@ -449,7 +489,7 @@ func newNodeFragment(ctx context.Context, n *node, options NodeOptions) ([]byte,
 	}
 	switch options.Type {
 	case "vision", "xhttp-reality":
-		reality, err := newReality(ctx, values, options.SNI, options.MLDSA == "on")
+		reality, err := newReality(ctx, values, options.SNI, options.MLDSA == "on", options.Credentials)
 		if err != nil {
 			return nil, err
 		}
@@ -530,6 +570,17 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 		stream, _ := inbound["streamSettings"].(map[string]any)
 		reality := frontReality(inbounds)
 		xhttp, _ := stream["xhttpSettings"].(map[string]any)
+		if c := options.Credentials; c != nil {
+			if err := c.validate(ctx, n.settings["N_TYPE"], n.settings["N_METHOD"], reality != nil, options.AllowCloudflare); err != nil {
+				return err
+			}
+			if options.Port == 0 {
+				options.Port = c.Port
+			}
+			if err := c.edit(n, inbound, reality); err != nil {
+				return err
+			}
+		}
 		if options.SNI != "" || options.RotateShortIDs || options.RotatePQ || options.MLDSA != "" {
 			if reality == nil {
 				return fmt.Errorf("these changes require a REALITY node")
@@ -541,7 +592,12 @@ func EditNode(ctx context.Context, ctl service.Controller, tag string, options N
 				if !config.IsValidDomain(options.SNI) {
 					return fmt.Errorf("invalid REALITY server name")
 				}
+				if !options.AllowCloudflare && Cloudflare(ctx, options.SNI) {
+					return ErrCloudflare
+				}
 				n.settings["N_SNI"] = options.SNI
+				delete(n.settings, "N_SERVER_NAMES")
+				delete(n.settings, "N_REALITY_TARGET")
 				if n.settings["N_ROUTE"] == "cdn-reality" {
 					delete(n.settings, "N_DOWN_SNI")
 				}
@@ -764,17 +820,24 @@ func nodeLink(n node, host string) (string, error) {
 	return link.String(), nil
 }
 
-func newReality(ctx context.Context, values map[string]string, sni string, pq bool) (object, error) {
-	key, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
+func newReality(ctx context.Context, values map[string]string, sni string, pq bool, c *Credentials) (object, error) {
+	reality := object{"show": false, "target": net.JoinHostPort(sni, "443"), "xver": 0, "serverNames": []string{sni}, "maxTimeDiff": 60000}
+	if c != nil {
+		c.reality(values, reality)
 	}
-	values["N_PBK"] = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
-	reality := map[string]any{
-		"show": false, "target": net.JoinHostPort(sni, "443"), "xver": 0, "serverNames": []string{sni},
-		"privateKey": base64.RawURLEncoding.EncodeToString(key.Bytes()), "maxTimeDiff": 60000,
+	if reality["privateKey"] == nil {
+		key, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		values["N_PBK"] = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+		reality["privateKey"] = base64.RawURLEncoding.EncodeToString(key.Bytes())
 	}
-	rotateReality(values, reality)
+	if reality["shortIds"] == nil {
+		rotateReality(values, reality)
+	} else {
+		values["N_SPX"] = randomPath()
+	}
 	if pq {
 		if err := generateMLDSA(ctx, values, reality); err != nil {
 			return nil, err
