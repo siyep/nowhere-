@@ -3290,3 +3290,4 @@ PROXY protocol 版本（0 关闭，仅接收端支持时填 1 或 2）	PROXY pro
 警告：RSA 少于 3072 位，建议改用 Ed25519。	Warning: RSA key shorter than 3072 bits. Consider Ed25519.
 更改 SSH 端口并仅允许密钥登录？	Change SSH port and require key login?
 SSH 备份目录	SSH backup directory
+用导入的凭证和端口更新当前节点？	Update this node with the imported credentials and port?

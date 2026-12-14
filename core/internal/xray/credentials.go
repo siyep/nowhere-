@@ -90,6 +90,7 @@ func decodeCredentials(data []byte, tag string) (*Credentials, error) {
 		doc.Inbounds = []json.RawMessage{data}
 	}
 	found := false
+	var front Credentials
 	for _, raw := range doc.Inbounds {
 		var in struct {
 			Tag, Protocol string
@@ -108,6 +109,19 @@ func decodeCredentials(data []byte, tag string) (*Credentials, error) {
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return nil, badCredentials
+		}
+		if tag != "" && (in.Tag == tag+":up" || in.Tag == tag+":down") && in.Protocol == "vless" && len(in.Settings.Clients) == 0 {
+			if in.Tag == tag+":up" {
+				front.Port = in.Port
+			}
+			if in.StreamSettings.Security == "reality" && front.PrivateKey == "" {
+				r := in.StreamSettings.RealitySettings
+				front.PrivateKey, front.Names, front.ShortIDs, front.Dest = r.PrivateKey, r.ServerNames, r.ShortIDs, r.Target
+				if front.Dest == "" {
+					front.Dest = r.Dest
+				}
+			}
+			continue
 		}
 		if tag != "" && tag != in.Tag {
 			continue
@@ -139,6 +153,15 @@ func decodeCredentials(data []byte, tag string) (*Credentials, error) {
 		default:
 			return nil, badCredentials
 		}
+	}
+	if found && c.UUID != "" && c.Port == 0 && front.Port != 0 {
+		front.UUID = c.UUID
+		if front.PrivateKey != "" {
+			front.Type = "xhttp-reality"
+		} else {
+			front.Type = "xhttp-cdn"
+		}
+		return &front, nil
 	}
 	if !found {
 		return nil, badCredentials

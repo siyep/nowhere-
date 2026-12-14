@@ -143,18 +143,10 @@ func (x xrayCLI) run(action string, args []string) error {
 		return x.exits(ctx, args)
 	case "import":
 		if len(args) == 0 && x.ui.IsTerminal() && !x.opts.NonInteractive {
-			g := guide{x.out, x.ui, x.loc}
-			src, err := g.line("凭证 JSON 文件、node:标签 或 backup:备份路径（回车取消）：")
-			if err != nil || src == "" {
+			var err error
+			args, err = x.credentialSource()
+			if err != nil || len(args) == 0 {
 				return err
-			}
-			args = []string{"--credentials", src}
-			if strings.HasPrefix(src, "backup:") {
-				tag, e := g.line("备份中的节点标签：")
-				if e != nil {
-					return e
-				}
-				args = append(args, "--source-tag", tag)
 			}
 		}
 		if len(args) == 0 {

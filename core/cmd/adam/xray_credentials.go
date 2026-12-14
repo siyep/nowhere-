@@ -40,3 +40,20 @@ func credentialFlags(fs *flag.FlagSet) func() (*xray.Credentials, error) {
 		return c, nil
 	}
 }
+
+func (x xrayCLI) credentialSource() ([]string, error) {
+	g := guide{x.out, x.ui, x.loc}
+	src, err := g.line("凭证 JSON 文件、node:标签 或 backup:备份路径（回车取消）：")
+	if err != nil || src == "" {
+		return nil, err
+	}
+	args := []string{"--credentials", src}
+	if strings.HasPrefix(src, "backup:") {
+		tag, e := g.line("备份中的节点标签：")
+		if e != nil {
+			return nil, e
+		}
+		args = append(args, "--source-tag", tag)
+	}
+	return args, nil
+}
