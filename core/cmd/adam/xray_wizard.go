@@ -323,7 +323,7 @@ func (x xrayCLI) nodeCertificate(ctx context.Context, n *xray.NodeOptions) error
 	n.ReuseCertificate = false
 	domain := strings.ToLower(n.Domain)
 	for _, method := range []string{"letsencrypt-http", "letsencrypt-dns"} {
-		existing := acme.ManagedCertificate(method, domain)
+		existing := acme.Reusable(method, domain, "")
 		if remaining, matches := existing.RemainingValidity(domain, time.Now()); matches && remaining >= acme.MinimumReuseValidity {
 			reuse, err := g.confirm("检测到匹配域名且至少剩余 15 天的证书，是否复用？", true)
 			if err != nil {

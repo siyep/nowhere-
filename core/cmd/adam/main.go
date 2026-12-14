@@ -97,10 +97,11 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	if (action == "status" || action == "zt") && (slices.Contains(rest, "--json") || slices.Contains(rest, "-j")) {
 		rep := doctor.Collect(doctor.Options{CoreVersion: CoreVersion, RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")})
 		if json.NewEncoder(stdout).Encode(struct {
-			Schema   int                   `json:"schema_version"`
-			Version  string                `json:"script_version"`
-			Services doctor.ServicesReport `json:"services"`
-		}{rep.SchemaVersion, CoreVersion, rep.Services}) != nil {
+			Schema       int                   `json:"schema_version"`
+			Version      string                `json:"script_version"`
+			Certificates []doctor.Certificate  `json:"certificates"`
+			Services     doctor.ServicesReport `json:"services"`
+		}{rep.SchemaVersion, CoreVersion, rep.Certificates, rep.Services}) != nil {
 			return 1
 		}
 		return 0

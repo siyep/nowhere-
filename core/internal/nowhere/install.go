@@ -410,13 +410,13 @@ func configureCertificate(ctx context.Context, ctl service.Controller, values ma
 	chain, key := values["CRT_VALUE"], values["KEY_PEM_VALUE"]
 	dns := options.DNS
 	issue := acme.IssueWithDNS
-	if managed := acme.ManagedCertificate(method, domain); options.CheckCertificateReuse && managed.Chain != "" {
+	if managed := acme.Reusable(method, domain, dns.Wildcard); options.CheckCertificateReuse && managed.Chain != "" {
 		if chain != "" && key != "" {
 			managed = acme.Certificate{Chain: chain, Key: key}
 		}
 		chain, key = "", ""
 		if remaining, matches := managed.RemainingValidity(domain, time.Now()); matches {
-			currentMethod := acme.CertbotMethod(domain)
+			currentMethod := acme.CertbotMethod(acme.Lineage(domain, managed.Chain))
 			sameMethod := !acme.UsesCertbot(method) || currentMethod == "" || currentMethod == method
 			switch {
 			case remaining < acme.MinimumReuseValidity:

@@ -193,6 +193,13 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 				return err
 			}
 		}
+		if options.Type == "xhttp-tls" && options.Certificate == "" && options.Issuer == "cloudflare-dns" && options.DNS.Wildcard != "" {
+			existing := acme.Reusable(options.Issuer, options.Domain, options.DNS.Wildcard)
+			if existing.Chain != "" {
+				options.Certificate, options.Key, options.ReuseCertificate = existing.Chain, existing.Key, true
+				n.settings["N_CERT_SRC"], n.settings["N_KEY_SRC"] = existing.Chain, existing.Key
+			}
+		}
 		if options.Type == "xhttp-tls" && options.Certificate == "" {
 			cert, err := acme.IssueWithDNS(ctx, ctl, options.Issuer, options.Domain, options.Email, options.DNS)
 			if err != nil {
@@ -206,8 +213,8 @@ func AddNode(ctx context.Context, ctl service.Controller, options NodeOptions) (
 				return &CertificateSetupError{fmt.Errorf("the selected certificate no longer matches or has less than 15 days left")}
 			}
 			switch existing {
-			case acme.ManagedCertificate("letsencrypt-http", options.Domain):
-				n.settings["N_CERT_METHOD"] = acme.CertbotMethod(options.Domain)
+			case acme.ManagedCertificate("letsencrypt-http", acme.Lineage(options.Domain, existing.Chain)):
+				n.settings["N_CERT_METHOD"] = acme.CertbotMethod(acme.Lineage(options.Domain, existing.Chain))
 			case acme.ManagedCertificate("letsencrypt-dns", options.Domain):
 				n.settings["N_CERT_METHOD"] = "letsencrypt-dns"
 			}

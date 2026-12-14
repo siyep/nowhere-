@@ -16,6 +16,7 @@ import (
 const CloudflareCredentialsPath = "/etc/cloudflare/credentials.ini"
 
 type DNSOptions struct {
+	Wildcard                      string
 	Plugin                        string
 	Environment                   []string
 	CFToken, CFEmail, CFGlobalKey string
