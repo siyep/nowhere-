@@ -558,7 +558,7 @@ func (t tuningCLI) menu() error {
 		{"prefer", "IPv4 / IPv6 优先级"},
 		{"ipv6", "禁用 / 恢复 IPv6"},
 		{"status", "查看当前状态"},
-		{"ssh", "更改 SSH 端口并禁密码（root 公钥登录）"},
+		{"ssh", "SSH 管理"},
 	}
 	g := guide{t.out, t.ui, t.loc}
 	for {
