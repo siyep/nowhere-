@@ -90,13 +90,13 @@ func (used labelSet) claim(alias string, index int) string {
 }
 
 func (ns Nodes) render(dir, format string, groups map[string][]row, warn func(string, string)) error {
-	proxies, egern := []row{}, []row{}
-	var names, enames []string
+	proxies := []row{}
+	var names []string
 	var surge strings.Builder
 	surge.WriteString("[Proxy]\n")
 	// Resolve the entire graph before emitting references. Inventory order is arbitrary.
 	labels := map[string][]string{}
-	used, native := labelSet{}, labelSet{}
+	used := labelSet{}
 nextNode:
 	for _, n := range ns {
 		for hop := n.Via; hop != ""; hop = ns[ns.Find(hop)].Via {
@@ -114,12 +114,8 @@ nextNode:
 			continue
 		}
 		via := ""
-		compatible := 0
 		if n.Via != "" {
 			via = labels[n.Via][0]
-			if format == "surge" {
-				warn("egern", n.Name)
-			}
 		}
 		for i, p := range groups[n.Name] {
 			name := labels[n.Name][i]
@@ -134,16 +130,16 @@ nextNode:
 				fmt.Fprintf(&surge, "%s = %s", name, line)
 				if via != "" {
 					fmt.Fprintf(&surge, ", underlying-proxy=%s", via)
-				} else if proxy := egernProxy("", v); proxy != nil {
-					compatible++
-					name := native.claim(n.Name, compatible)
-					for _, body := range proxy {
-						body.(row)["name"] = name
-					}
-					egern = append(egern, proxy)
-					enames = append(enames, name)
 				}
 				surge.WriteString("\n")
+			case "egern":
+				for _, body := range p {
+					opts := body.(row)
+					opts["name"] = name
+					if via != "" {
+						opts["prev_hop"] = via
+					}
+				}
 			case "mihomo":
 				p["name"] = name
 				if via != "" {
@@ -172,9 +168,20 @@ nextNode:
 		if e := write("surge.conf", []byte(surge.String()), nil); e != nil {
 			return e
 		}
-		doc := row{"proxies": egern}
-		if len(enames) > 0 {
-			doc["policy_groups"] = []row{{"select": row{"name": "Fleet", "policies": enames}}}
+		// Filter before resolving the chain so every hop uses native labels.
+		native := map[string][]row{}
+		for alias, entries := range groups {
+			for _, entry := range entries {
+				if p := egernProxy("", entry["value"].(string)); p != nil {
+					native[alias] = append(native[alias], p)
+				}
+			}
+		}
+		return ns.render(dir, "egern", native, warn)
+	case "egern":
+		doc := row{"proxies": proxies}
+		if len(names) > 0 {
+			doc["policy_groups"] = []row{{"select": row{"name": "Fleet", "policies": names}}}
 			doc["rules"] = []row{{"default": row{"policy": "Fleet"}}}
 		}
 		b, e := yaml.Marshal(doc)
@@ -216,8 +223,21 @@ func egernProxy(name, v string) row {
 	switch a[0] {
 	case "snell":
 		ver, _ := strconv.Atoi(params["version"])
-		if ver < 1 || ver > 5 || params["psk"] == "" {
+		if ver < 1 || ver > 6 || params["psk"] == "" {
 			return nil
+		}
+		if mode := params["mode"]; ver == 6 && mode != "" {
+			switch mode {
+			case "default", "unshaped", "unsafe-raw":
+				p["mode"] = mode
+			default:
+				return nil
+			}
+		}
+		for _, k := range []string{"reuse", "tfo"} {
+			if v := params[k]; v == "true" || v == "false" {
+				p[k] = v == "true"
+			}
 		}
 		p["psk"] = params["psk"]
 		p["version"] = ver

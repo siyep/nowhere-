@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 func sample() Nodes {
@@ -74,10 +76,10 @@ func TestRedactAndExport(t *testing.T) {
 	if e := ns.Export(dir, r); e != nil {
 		t.Fatal(e)
 	}
-	for k, v := range map[string]string{"egern.yaml": "other", "surge.conf": "underlying-proxy=edge-1", "mihomo.yaml": "dialer-proxy: edge-1", "sing-box.json": `"detour": "edge-1"`} {
+	for k, v := range map[string]string{"egern.yaml": "prev_hop: edge-1", "surge.conf": "underlying-proxy=edge-1", "mihomo.yaml": "dialer-proxy: edge-1", "sing-box.json": `"detour": "edge-1"`} {
 		p := dir + "/" + k
 		b, e := os.ReadFile(p)
-		if e != nil || !strings.Contains(string(b), v) || k == "egern.yaml" && strings.Contains(string(b), "secret") {
+		if e != nil || !strings.Contains(string(b), v) {
 			t.Fatal(k, e)
 		}
 		st, _ := os.Stat(p)
@@ -305,7 +307,7 @@ func TestPerFormatChains(t *testing.T) {
 	err := ns.ExportWithWarnings(dir, func(n Node, _ []byte, args ...string) ([]byte, error) {
 		switch args[2] {
 		case "surge":
-			return []byte("A = snell, x.org, 80, psk=secret, version=6\nB = snell, x.org, 81, psk=other, version=5\n"), nil
+			return []byte("A = snell, x.org, 80, psk=secret, version=6, mode=invalid\nB = snell, x.org, 81, psk=other, version=6, mode=unshaped, reuse=true, tfo=true\n"), nil
 		case "mihomo":
 			if n.Name == "exit" {
 				return []byte("[]"), nil
@@ -331,7 +333,74 @@ func TestPerFormatChains(t *testing.T) {
 	if b := read("sing-box.json"); !strings.Contains(b, `"detour": "exit-1"`) || !strings.Contains(b, `"detour": "edge-1"`) {
 		t.Fatal(b)
 	}
-	if b := read("egern.yaml"); strings.Contains(b, "edge-2") || !strings.Contains(b, "edge-1") || strings.Contains(b, "leaf") {
-		t.Fatal(b)
+	var doc struct{ Proxies []map[string]row }
+	if e := yaml.Unmarshal([]byte(read("egern.yaml")), &doc); e != nil {
+		t.Fatal(e)
+	}
+	if len(doc.Proxies) != 3 || len(warnings) != 1 {
+		t.Fatal(doc, warnings)
+	}
+	for i, n := range ns {
+		p := doc.Proxies[i]["snell"]
+		if p["name"] != n.Name+"-1" || p["port"] != 81 || p["mode"] != "unshaped" || p["version"] != 6 || p["reuse"] != true || p["tfo"] != true {
+			t.Fatal(p)
+		}
+		if n.Via == "" && p["prev_hop"] != nil || n.Via != "" && p["prev_hop"] != n.Via+"-1" {
+			t.Fatal(p)
+		}
+	}
+}
+
+func TestEgernSnellOptions(t *testing.T) {
+	const base = "snell, x.org, 80, psk=test, version="
+	for _, mode := range []string{"default", "unshaped", "unsafe-raw"} {
+		p := egernProxy("n", base+"6, mode="+mode+", reuse=false, tfo=true")["snell"].(row)
+		if p["mode"] != mode || p["reuse"] != false || p["tfo"] != true || p["obfs"] != nil {
+			t.Fatal(p)
+		}
+	}
+	for _, params := range []string{"6", "5, mode=default", "1"} {
+		p := egernProxy("n", base+params)["snell"].(row)
+		if _, ok := p["mode"]; ok {
+			t.Fatal(p)
+		}
+	}
+	for _, params := range []string{"0", "7", "6, mode=unknown"} {
+		if egernProxy("n", base+params) != nil {
+			t.Fatal(params)
+		}
+	}
+}
+
+func TestEgernMissingRelay(t *testing.T) {
+	ns := sample()
+	leaf := ns[1]
+	leaf.Name = "leaf"
+	leaf.Via = "exit"
+	ns = Nodes{leaf, ns[1], ns[0]}
+	for _, missing := range []bool{false, true} {
+		dir := t.TempDir()
+		groups := map[string][]row{}
+		for _, n := range ns {
+			groups[n.Name] = []row{{"value": "ss, a.org, 443, encrypt-method=aes-128-gcm, password=test"}}
+		}
+		if missing {
+			groups["edge"] = []row{{"value": "snell, b.org, 80, psk=test, version=7"}}
+		}
+		var warnings []string
+		if err := ns.render(dir, "surge", groups, func(f, n string) { warnings = append(warnings, f+"/"+n) }); err != nil {
+			t.Fatal(err)
+		}
+		b, e := os.ReadFile(dir + "/egern.yaml")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if missing {
+			if strings.Join(warnings, ",") != "egern/leaf,egern/exit" || strings.Contains(string(b), "-1") || strings.Contains(string(b), "policy_groups") {
+				t.Fatal(string(b), warnings)
+			}
+		} else if len(warnings) > 0 || !strings.Contains(string(b), "prev_hop: edge-1") || !strings.Contains(string(b), "prev_hop: exit-1") {
+			t.Fatal(string(b), warnings)
+		}
 	}
 }
