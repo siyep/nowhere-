@@ -180,7 +180,7 @@ Fleet 归档加密前上限为 512 MiB。R2 前缀会合并重复斜杠并去掉
 4) 脚本更新    更新本脚本（SHA-256 校验）/ 重装快捷命令
 5) 防火墙      ufw / firewalld：安装、放行与删除端口、同步托管端口、启停
 6) Fail2ban    SSH 防爆破：封禁时长、被封 IP、启停
-7) 系统调优    TCP 调优（tcpfit）/ XanMod 内核 / DNS / IPv4·IPv6 优先级 / 禁用 IPv6 / SSH 密钥登录
+7) 系统调优    TCP 调优（tcpfit）/ 内存优化 / XanMod 内核 / DNS / IPv4·IPv6 优先级 / 禁用 IPv6 / SSH 密钥登录
 8) 自动维护    两段式保活 / 自动更新 / 加密备份恢复 / 诊断 / 全局修复 / 告警推送 / 客户端导出
 9) Realm       TCP/UDP/WS/WSS 端口转发、批量建规、TOML 校验、导入导出、一键修复
 10) 域名反代   Caddy 多域名自动 HTTPS 反代与 Cloudflare Tunnel
@@ -253,6 +253,25 @@ adam xray outbound remove --name home
 配置文件使用 0600 权限，或通过 `--file -` 读取。结构示例为 `{"protocol":"socks","address":"PUBLIC_IP","port":1080,"user":"USER","password":"PASSWORD"}`。使用独立上游的公网 IP，不能指向本机。支持 SOCKS5（`socks`）、HTTP（`http`）、自有 `vless` 节点（`uuid`、`sni`，REALITY 可加 `publicKey`、`shortId`），以及一个 `wireguard`/WARP 对端（`secretKey`、`publicKey`、`local` CIDR 数组，可选三字节 `reserved`）。明文上游仅用于可信网络。
 
 私网和大陆拦截规则优先。按域名分流要求域名可见，未匹配流量默认直连，可用 `all` 兜底。已匹配流量默认故障断开。**`--failure direct` 在 Xray 健康探测判定故障时可能暴露本机 IP**。配置出站后会阻止客户端的 53/853 端口请求，域名交给上游解析，WireGuard 通过隧道使用 1.1.1.1。客户端本地 DNS 和 DoH 需另行管理。诊断通过各自独立的出站访问 api.ipify.org。删除规则后可能恢复直连。
+
+### 内存优化
+
+进入**系统调优 → 内存优化**，位于安装 XanMod 内核的正上方。512 MiB–1 GiB 主机建议先优化再装内核。先查看状态并预览方案，再确认执行。
+
+```console
+adam tune memory status --json
+adam tune memory apply --preset recommended --dry-run
+adam tune memory apply --yes
+adam tune memory apply --preset custom --swap-mb 1024 --zram-pct 50 --zram-algo auto --swappiness 60 --yes
+adam tune memory resize --swap-mb 512 --yes
+adam tune memory remove --yes
+```
+
+推荐方案优先使用单个 zram（内存的 50%，限制在 256–2048 MiB，优先级 100，按 zstd → lz4 → lzo-rle 选择），再使用 `/swapfile.adam`（优先级 10）。内存不足 2 GiB 时目标为 1 GiB，否则为 2 GiB。磁盘交换文件最多使用可用空间的 25%，并至少预留磁盘总量的 15% 或 1 GiB，取较大值。按 64 MiB 向下对齐，不足 256 MiB 时仅用 zram。自定义文件为 256–2048 MiB，以 64 MiB 递增，至少保留 512 MiB 空间。在线调整需另有空间容纳新文件和 256 MiB 临时交换文件。已用交换空间超过可用内存的 85% 时中止 swapoff。不修改分区和云商 `/swapfile`。只有显式指定 `--replace-existing` 才替换非托管的 `/swapfile.adam`，原文件保留供卸载时恢复。
+
+可选 `--preset disk` 或 `--preset zram` 单独使用其中一种。用 `--swap-mb 0` 或 `--zram-pct 0` 关闭对应层。启用 zram 时 swappiness 默认 60，并暂时关闭 zswap，纯磁盘时默认 10。若提示待重启，请先重启。修改交换空间需要 root 和 CAP_SYS_ADMIN。非 systemd 环境跳过 zram 和 OOM 保活。可选 `--with-earlyoom` 默认关闭，需已有 /usr/bin/earlyoom，不自动安装软件包。
+
+独立配置 sysctl 和 THP，使用 systemd OOM 调整保护 SSH 和受管服务，无需重启这些服务。请妥善保管 `/var/lib/adam/memory-state.json` 以便恢复，卸载 Adam 前先执行 `remove`。doctor 检查权限、容量、交换文件、zram、sysctl、THP 和 OOM。四个子命令均支持无凭证 `--json`（schema 1）。
 
 ### 调优中的 SSH 密钥登录
 
