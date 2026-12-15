@@ -46,6 +46,10 @@ func contractRealmCli(t *testing.T, args []string) {
 	equal(f, f.readText("/etc/adam-realm/version.txt"), "v2.99.7")
 	f.success(f.command(adam, "pf", "add", "--listen", "0.0.0.0:19100", "--remote", "target.example.test:8443", "--protocol", "tcp", "--send-proxy"))
 	cfg := "/etc/adam-realm/config.toml"
+	f.success(f.grep("", "-Fxq", "udp_timeout = 60", cfg))
+	f.success(f.grep("", "-Fxq", "zero_copy = true", cfg))
+	f.success(f.command(adam, "realm", "tune", "--udp-timeout", "127"))
+
 	f.success(f.grep("", "-Fxq", "remote = \"target.example.test:8443\"", cfg))
 	f.success(f.grep("", "-Fxq", "network = { no_tcp = false, use_udp = false, send_proxy = true, send_proxy_version = 2 }", cfg))
 	f.reject(f.command(adam, "pf", "add", "--listen", "0.0.0.0:19100", "--remote", "collision.example.test:8443", "--protocol", "tcp"), "unexpected result for \"$ADAM\" pf add --listen 0.0.0.0:19100 --remote collision.example.test:8443 --protocol tcp;")
@@ -65,6 +69,7 @@ func contractRealmCli(t *testing.T, args []string) {
 	f.success(f.command(adam, "realm", "tune", "--dns-mode", "ipv6_then_ipv4", "--tcp-timeout", "10"))
 	f.success(f.grep("", "-Fxq", "mode = \"ipv6_then_ipv4\"", cfg))
 	f.success(f.grep("", "-Fxq", "tcp_timeout = 10", cfg))
+	f.success(f.grep("", "-Fxq", "udp_timeout = 127", cfg))
 	f.success(f.command(adam, "realm", "export", tmp+"/realm.tgz"))
 	equal(f, f.mode(tmp+"/realm.tgz"), "600")
 	f.success(f.command(adam, "realm", "toggle", "r01"))
@@ -74,6 +79,31 @@ func contractRealmCli(t *testing.T, args []string) {
 	f.success(f.command(adam, "realm", "import", tmp+"/realm.tgz"))
 	f.success(f.grep("", "-Fxq", "remote = \"changed.example.test:8443\"", cfg))
 	f.success(f.grep(f.command(adam, "realm", "list", "--json").stdout, "-Fq", "\"id\":\"r01\""))
+	// A formerly unknown local backend becomes a managed Snell listener.
+	f.success(f.command(adam, "realm", "edit", "r01", "--remote", "127.0.0.1:19120"))
+	f.success(f.command(adam, "realm", "export", tmp+"/blocked.tgz"))
+	f.mkdirAll("/etc/snell/ports", "/etc/adam-xray/nodes", "/opt/adam-xray")
+	f.stub("/usr/local/bin/snell-server", "noop")
+	f.stub("/opt/adam-xray/xray", "noop")
+	f.executable("/usr/local/bin/snell-server", "/opt/adam-xray/xray")
+	f.write("/etc/snell/snell-server.conf", "[snell-server]\nlisten = 0.0.0.0:19120\npsk = fixture\n")
+	f.write("/etc/snell/ports/19122.conf", "[snell-server]\nlisten = [::1]:19122\npsk = fixture\n")
+	f.write("/etc/adam-xray/nodes/vision.env", "N_TYPE=\"vision\"\nN_PORT=\"19121\"\n")
+	f.success(f.command(adam, "realm", "edit", "r01", "--remote", "127.0.0.1:19121"))
+	original := f.hash(cfg)
+	for _, argv := range [][]string{
+		{"add", "--listen", "[::]:19100", "--remote", "127.0.0.1:19120", "--send-proxy-version", "2"},
+		{"edit", "r01", "--remote", "[::1]:19122"},
+		{"import", tmp + "/blocked.tgz"},
+	} {
+		r := f.command(append([]string{adam, "realm"}, argv...)...)
+		f.reject(r, "accepted Snell PROXY header")
+		f.require(strings.Contains(r.stderr, "本机 Snell") && strings.Contains(r.stderr, "Local Snell"), "missing bilingual rejection: "+r.stderr)
+		equal(f, f.hash(cfg), original)
+	}
+	f.success(f.command(adam, "realm", "add", "--listen", "[::]:19100", "--remote", "127.0.0.1:19121", "--protocol", "tcp", "--send-proxy"))
+	f.success(f.grep("", "-Fq", "ipv6_only = true", cfg))
+	f.success(f.grep("", "-Fq", "udp_timeout = 127", cfg))
 	f.reject(f.command(adam, "--yes", "realm", "uninstall"), "unexpected result for \"$ADAM\" --yes realm uninstall;")
 	f.checkFile("/usr/local/bin/realm", "-x", true)
 }

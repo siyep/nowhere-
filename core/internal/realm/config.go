@@ -122,19 +122,9 @@ func renderRule(id string, props map[string]string) (rule, error) {
 		{"RULE_THROUGH", "through"}, {"RULE_OUT_IF", "interface"}, {"RULE_IN_IF", "listen_interface"},
 		{"RULE_LTRANS", "listen_transport"}, {"RULE_RTRANS", "remote_transport"},
 	}
-	var extras []string
-	for item := range strings.SplitSeq(props["RULE_EXTRA_REMOTES"], ",") {
-		item = strings.Join(strings.Fields(item), "")
-		host, raw, err := net.SplitHostPort(item)
-		if err != nil {
-			index := strings.LastIndexByte(item, ':')
-			if index > 0 {
-				host, raw = item[:index], item[index+1:]
-			}
-		}
-		if config.IsSafeHost(host) && port(raw) != 0 {
-			extras = append(extras, tomlString(net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port(raw)))))
-		}
+	extras := extraRemotes(props["RULE_EXTRA_REMOTES"])
+	for i, v := range extras {
+		extras[i] = tomlString(v)
 	}
 	if len(extras) > 0 {
 		fmt.Fprintf(&text, "extra_remotes = [%s]\n", strings.Join(extras, ", "))
@@ -205,4 +195,22 @@ func UDPTimeout() int {
 		}
 	}
 	return 60
+}
+
+func extraRemotes(rawRemotes string) []string {
+	var extras []string
+	for item := range strings.SplitSeq(rawRemotes, ",") {
+		item = strings.Join(strings.Fields(item), "")
+		host, raw, err := net.SplitHostPort(item)
+		if err != nil {
+			index := strings.LastIndexByte(item, ':')
+			if index > 0 {
+				host, raw = item[:index], item[index+1:]
+			}
+		}
+		if config.IsSafeHost(host) && port(raw) != 0 {
+			extras = append(extras, net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(port(raw))))
+		}
+	}
+	return extras
 }

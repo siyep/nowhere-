@@ -268,3 +268,16 @@ func (r Registry) BuildSyncCommands(backend string) ([][]string, error) {
 	}
 	return cmds, nil
 }
+
+// SnellBindings uses configured addresses, never a port inferred from a filename.
+func SnellBindings(p Paths) []netip.AddrPort {
+	var bindings []netip.AddrPort
+	for _, path := range append(configFiles(p.SnellPortDir, ".conf"), p.SnellConf) {
+		for item := range strings.SplitSeq(readSnellListen(path), ",") {
+			if a, e := netip.ParseAddrPort(strings.TrimSpace(item)); e == nil && a.Port() != 0 {
+				bindings = append(bindings, a)
+			}
+		}
+	}
+	return bindings
+}

@@ -80,6 +80,7 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 	}
 	after := maps.Clone(before)
 	changed := make(map[string]bool)
+	var targets *snellTargets
 	var ids []string
 	for _, operation := range operations {
 		id := operation.ID
@@ -126,6 +127,14 @@ func applyChanges(ctx context.Context, control service.Controller, operations []
 				return nil, fmt.Errorf("Realm rule %s: %w", id, err)
 			}
 			after[id] = values
+		}
+		if values["RULE_SEND_PROXY"] == "1" && operation.Action != "delete" && !(operation.Action == "toggle" && values["RULE_ENABLED"] != "1") {
+			if targets == nil {
+				targets = localSnell(ports.Discover(ctx, ""))
+			}
+			if targets.matches(values) {
+				return nil, fmt.Errorf("Realm %s: 本机 Snell 不支持 PROXY protocol，请关闭 send_proxy。Local Snell does not support PROXY protocol. Disable send_proxy.", id)
+			}
 		}
 		changed[id] = true
 		ids = append(ids, id)
@@ -236,6 +245,7 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 		v6       bool
 	}
 	registered := ports.Collect(ports.Discover(ctx, ""))
+
 	previous := map[socket]bool{}
 	seen := map[socket]string{}
 	collect := func(values map[string]string) []socket {
