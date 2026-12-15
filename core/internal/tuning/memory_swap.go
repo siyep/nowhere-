@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/config"
@@ -23,6 +25,7 @@ const (
 )
 
 type memTx struct {
+	boot, force bool
 	Memory
 	ctx           context.Context
 	state         *memoryState
@@ -99,7 +102,7 @@ func (t *memTx) allocate(path, fs string, size int) error {
 		return e
 	}
 	defer f.Close()
-	t.deferUndo(func() error { return os.Remove(t.path(path)) })
+	t.deferUndo(func() error { return t.removeInactive(path) })
 	bytes := int64(size) * mib
 	switch fs {
 	case "btrfs":
@@ -124,7 +127,9 @@ func (t *memTx) allocate(path, fs string, size int) error {
 			return e
 		}
 	case "ext4", "xfs":
-		if e = t.ops.Allocate(f, bytes); e == nil {
+		if e = t.ops.Allocate(f, bytes); errors.Is(e, syscall.ENOSPC) {
+			return e
+		} else if e == nil {
 			return f.Sync()
 		}
 	default:
@@ -185,34 +190,49 @@ func (t *memTx) disk(size int, fs string, replace bool) error {
 		s.PreviousPriority = cur.Priority
 	}
 	if s.Inode != 0 || s.Previous {
-		if active && size > 0 {
+		if size > 0 && t.needBridge() {
 			// A temporary low-priority swap bridges the swapoff/rename window.
 			_, free, eFS, e := t.ops.Space(t.root)
 			if e != nil {
 				return e
 			}
-			if free < int64(size)+256+512 {
+			if free < max(256, int64(swapSpaceNeeded(size, s.Plan.Swap))+256+512) {
 				return errors.New("insufficient space for safe resize")
 			}
 			const bridge = swapPath + ".bridge"
 			if e = t.allocate(bridge, eFS, 256); e != nil {
 				return e
 			}
-			if e = t.run("mkswap", bridge); e != nil {
+			if e = t.formatSwap(bridge, 9, 256); e != nil {
 				return e
 			}
-			if e = t.activate(bridge, 9); e != nil {
-				return e
-			}
-			t.cleanup = append(t.cleanup, func() error { return os.Remove(t.path(bridge)) })
+			t.cleanup = append(t.cleanup, func() error { return t.removeInactive(bridge) })
 		}
 		if e := t.off(path); e != nil {
 			return e
 		}
+		// A managed file contains no live pages after swapoff. Shrink in
+		// place to avoid reserving the old and new sizes simultaneously.
+		if s.Inode != 0 && size > 0 && size < s.Plan.Swap {
+			oldSize := s.Plan.Swap
+			if e := os.Truncate(t.path(path), int64(size)*mib); e != nil {
+				return e
+			}
+			t.deferUndo(func() error {
+				if e := t.rewrite(path, oldSize); e != nil {
+					return e
+				}
+				return t.run("mkswap", path)
+			})
+			if e := t.formatSwap(path, 10, size); e != nil {
+				return e
+			}
+			return t.off(swapPath + ".bridge")
+		}
 		dest := oldSwap
 		if s.Inode != 0 {
 			dest = swapPath + ".rollback"
-			t.cleanup = append(t.cleanup, func() error { return os.Remove(t.path(dest)) })
+			t.cleanup = append(t.cleanup, func() error { return t.removeInactive(dest) })
 		}
 		if e := t.move(path, dest); e != nil {
 			return e
@@ -239,10 +259,7 @@ func (t *memTx) disk(size int, fs string, replace bool) error {
 		if e := t.allocate(path, fs, size); e != nil {
 			return e
 		}
-		if e := t.run("mkswap", path); e != nil {
-			return e
-		}
-		if e := t.activate(path, 10); e != nil {
+		if e := t.formatSwap(path, 10, size); e != nil {
 			return e
 		}
 		if active {
@@ -326,8 +343,8 @@ func (t *memTx) fstab(enable, replace bool) error {
 	if e != nil {
 		return e
 	}
-	if e = t.run("findmnt", "--verify", "--tab-file", f.Name()); e != nil {
-		return fmt.Errorf("fstab verification: %w", e)
+	if e = t.verifyTable(path, f.Name(), out.String(), enable); e != nil {
+		return e
 	}
 	dir := t.path("/var/lib/adam/memory-backups")
 	if e = os.MkdirAll(dir, 0700); e != nil {
@@ -355,4 +372,103 @@ func (t *memTx) fstab(enable, replace bool) error {
 		}
 	}
 	return nil
+}
+
+func (m Memory) needBridge() bool {
+	entries := m.swaps()
+	used := entries[swapPath].Used
+	z := entries[zdev]
+	return used > 0 && used > max(0, z.Size-z.Used)
+}
+func (m Memory) removeInactive(path string) error {
+	if _, e := os.ReadFile(m.path("/proc/swaps")); e != nil {
+		return e
+	}
+	if _, ok := m.swaps()[path]; ok {
+		return fmt.Errorf("%s still active: %w", path, syscall.EBUSY)
+	}
+	if _, e := m.inode(path); e != nil {
+		return e
+	}
+	return os.Remove(m.path(path))
+}
+func (m Memory) cleanSwapTemps(s *memoryState) error {
+	for _, path := range []string{swapPath + ".bridge", swapPath + ".rollback"} {
+		if !m.exists(path) {
+			continue
+		}
+		ino, e := m.inode(path)
+		if e != nil {
+			return e
+		}
+		if ino == s.Inode || ino == s.PreviousInode {
+			return errors.New("interrupted swap transaction needs recovery")
+		}
+		if e = m.removeInactive(path); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func (t *memTx) rewrite(path string, size int) error {
+	if _, active := t.swaps()[path]; active {
+		return syscall.EBUSY
+	}
+	f, e := os.OpenFile(t.path(path), os.O_WRONLY|unix.O_NOFOLLOW, 0)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	if _, e = io.CopyN(f, zeroSource{}, int64(size)*mib); e != nil {
+		return e
+	}
+	return f.Sync()
+}
+func (t *memTx) formatSwap(path string, pri, size int) error {
+	if e := t.run("mkswap", path); e != nil {
+		return e
+	}
+	e := t.activate(path, pri)
+	if e == nil {
+		return nil
+	}
+	msg := strings.ToLower(e.Error())
+	if !errors.Is(e, syscall.EINVAL) && !strings.Contains(msg, "holes") && !strings.Contains(msg, "invalid argument") && !strings.Contains(msg, "einval") {
+		return e
+	}
+	if e = t.rewrite(path, size); e != nil {
+		return e
+	}
+	if e = t.run("mkswap", path); e != nil {
+		return e
+	}
+	return t.activate(path, pri)
+}
+func (t *memTx) verifyTable(old, tmp, content string, enable bool) error {
+	// Only our own entry changes. Validate it even if the host lacks findmnt.
+	count := 0
+	for line := range strings.SplitSeq(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != swapPath {
+			continue
+		}
+		count++
+		if count > 1 || enable && line != swapLine || !enable && (len(fields) < 3 || fields[2] != "swap") {
+			return errors.New("invalid Adam swap entry")
+		}
+	}
+	if enable && count != 1 {
+		return errors.New("missing Adam swap entry")
+	}
+	e := t.run("findmnt", "--verify", "--tab-file", tmp)
+	if e == nil || errors.Is(e, exec.ErrNotFound) {
+		return nil
+	}
+	var exit *exec.ExitError
+	if errors.As(e, &exit) {
+		if prior := t.run("findmnt", "--verify", "--tab-file", old); errors.As(prior, &exit) {
+			return nil
+		}
+	}
+	return fmt.Errorf("fstab verification: %w", e)
 }

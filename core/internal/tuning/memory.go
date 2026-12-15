@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/service"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -40,6 +43,12 @@ func (linuxMemory) Run(ctx context.Context, cmd string, args ...string) (string,
 	c.Env = append(os.Environ(), "LC_ALL=C")
 	b, e := c.Output()
 	if e != nil {
+		var exit *exec.ExitError
+		if errors.As(e, &exit) {
+			if detail := strings.TrimSpace(string(exit.Stderr)); detail != "" {
+				return strings.TrimSpace(string(b)), fmt.Errorf("%s: %w: %s", cmd, e, detail)
+			}
+		}
 		return strings.TrimSpace(string(b)), fmt.Errorf("%s: %w", cmd, e)
 	}
 	return strings.TrimSpace(string(b)), nil
@@ -103,8 +112,10 @@ func (m Memory) admin() bool {
 	return false
 }
 func (m Memory) pending() bool {
-	if m.exists("/run/reboot-required") {
-		return true
+	for _, pkg := range strings.Fields(m.read("/run/reboot-required.pkgs")) {
+		if strings.HasPrefix(pkg, "linux-image") {
+			return true
+		}
 	}
 	running := m.read("/proc/sys/kernel/osrelease")
 	for _, p := range []string{"/vmlinuz", "/boot/vmlinuz"} {
@@ -118,9 +129,10 @@ func (m Memory) pending() bool {
 }
 
 type swapEntry struct {
-	Used     int64
-	Priority int
-	Kind     string
+	Size     int64  `json:"size_kib"`
+	Used     int64  `json:"used_kib"`
+	Priority int    `json:"priority"`
+	Kind     string `json:"kind"`
 }
 
 func (m Memory) swaps() map[string]swapEntry {
@@ -128,17 +140,17 @@ func (m Memory) swaps() map[string]swapEntry {
 	for line := range strings.SplitSeq(m.read("/proc/swaps"), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 5 && strings.HasPrefix(f[0], "/") {
-			out[f[0]] = swapEntry{number(f[3]), int(number(f[4])), f[1]}
+			out[f[0]] = swapEntry{number(f[2]), number(f[3]), int(number(f[4])), f[1]}
 		}
 	}
 	return out
 }
 
 type MemoryOptions struct {
-	Preset                      string
-	SwapMB, ZramPct, Swappiness int
-	Algorithm                   string
-	Early, Replace              bool
+	Preset                              string
+	SwapMB, ZramPct, Swappiness         int
+	Algorithm                           string
+	Early, Replace, Force, ExplicitZram bool
 }
 type MemoryPlan struct {
 	Swap       int    `json:"swap_mb"`
@@ -148,20 +160,25 @@ type MemoryPlan struct {
 	Early      bool   `json:"earlyoom"`
 }
 type MemoryReport struct {
-	Schema    int               `json:"schema_version"`
-	RAM       int               `json:"ram_mb"`
-	Available int               `json:"available_mb"`
-	DiskFree  int64             `json:"disk_free_mb"`
-	DiskMax   int               `json:"recommended_swap_mb"`
-	Systemd   bool              `json:"systemd"`
-	Admin     bool              `json:"cap_sys_admin"`
-	Pending   bool              `json:"reboot_pending"`
-	Managed   bool              `json:"managed"`
-	Other     int               `json:"other_swap_count"`
-	Current   MemoryPlan        `json:"current"`
-	Plan      MemoryPlan        `json:"plan"`
-	Warnings  []string          `json:"warnings"`
-	Checks    map[string]string `json:"checks"`
+	Swaps         []swapEntry       `json:"swaps"`
+	Container     bool              `json:"is_container"`
+	ZramSupported bool              `json:"zram_supported"`
+	ZramBusy      bool              `json:"zram_busy"`
+	DiskExisting  int               `json:"existing_disk_swap_mb"`
+	Schema        int               `json:"schema_version"`
+	RAM           int               `json:"ram_mb"`
+	Available     int               `json:"available_mb"`
+	DiskFree      int64             `json:"disk_free_mb"`
+	DiskMax       int               `json:"recommended_swap_mb"`
+	Systemd       bool              `json:"systemd"`
+	Admin         bool              `json:"cap_sys_admin"`
+	Pending       bool              `json:"reboot_pending"`
+	Managed       bool              `json:"managed"`
+	Other         int               `json:"other_swap_count"`
+	Current       MemoryPlan        `json:"current"`
+	Plan          MemoryPlan        `json:"plan"`
+	Warnings      []string          `json:"warnings"`
+	Checks        map[string]string `json:"checks"`
 }
 type memoryState struct {
 	Plan             MemoryPlan
@@ -191,17 +208,18 @@ func (m Memory) load() (*memoryState, error) {
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return nil, errors.New("unsafe memory state permissions")
 	}
-	if json.Unmarshal(b, s) != nil || s.UnitScores == nil || !slices.Contains([]string{"", "zstd", "lz4", "lzo-rle"}, s.Plan.Algorithm) || s.Files == nil || s.Original == nil || s.Scores == nil {
+	if json.Unmarshal(b, s) != nil || s.UnitScores == nil || !slices.Contains([]string{"", "zstd", "lz4", "lzo-rle", "lzo"}, s.Plan.Algorithm) || s.Files == nil || s.Original == nil || s.Scores == nil {
 		return nil, errors.New("invalid Adam memory state")
 	}
 	return s, nil
 }
-func diskLimit(ram int, total, avail int64) int {
+func diskLimit(ram int, total, avail int64) int { return remainingDisk(ram, total, avail, 0) }
+func remainingDisk(ram int, total, avail, existing int64) int {
 	tier := int64(1024)
-	if ram >= 2048 {
+	if ram >= 1800 {
 		tier = 2048
 	}
-	n := min(tier, avail/4, avail-max((total*15+99)/100, 1024)) / 64 * 64
+	n := min(tier-existing, avail/4, avail-max((total*15+99)/100, 1024)) / 64 * 64
 	if n < 256 {
 		return 0
 	}
@@ -224,14 +242,32 @@ func (m Memory) probe(s *memoryState) (MemoryReport, string, error) {
 	if e != nil || ram <= 0 {
 		return r, fs, errors.New("cannot read memory or disk capacity")
 	}
-	r.DiskMax = diskLimit(r.RAM, total, free)
+	r.Container = m.container()
+	r.Swaps = []swapEntry{}
 	swaps := m.swaps()
-	for path := range swaps {
-		if path != swapPath || s.Inode == 0 {
-			if path != zdev || s.Plan.Zram == 0 {
-				r.Other++
+	var disk int64
+	for _, path := range slices.Sorted(maps.Keys(swaps)) {
+		v := swaps[path]
+		if strings.HasPrefix(path, "/dev/zram") {
+			v.Kind = "zram"
+		} else if path == swapPath && s.Inode != 0 {
+			v.Kind = "adam"
+		} else {
+			if v.Kind != "partition" {
+				v.Kind = "file"
 			}
+			disk += v.Size
 		}
+		r.Swaps = append(r.Swaps, v)
+		if v.Kind != "adam" && (path != zdev || s.Plan.Zram == 0) {
+			r.Other++
+		}
+	}
+	r.DiskExisting = int((disk + 1023) / 1024)
+	r.DiskMax = remainingDisk(r.RAM, total, free, int64(r.DiskExisting))
+	r.ZramSupported, r.ZramBusy = m.zramProbe(s, r.Systemd, swaps)
+	if r.Container {
+		r.Warnings = append(r.Warnings, "container")
 	}
 	if !r.Systemd {
 		r.Warnings = append(r.Warnings, "no_systemd")
@@ -255,7 +291,7 @@ func (m Memory) Status() (MemoryReport, error) {
 }
 
 func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string) error {
-	if !slices.Contains([]string{"recommended", "custom", "disk", "zram"}, o.Preset) || !slices.Contains([]string{"auto", "zstd", "lz4", "lzo-rle"}, o.Algorithm) || o.ZramPct < 0 || o.ZramPct > 100 || o.Swappiness < -1 || o.Swappiness >= 150 || o.SwapMB < -1 || o.SwapMB > 2048 || o.SwapMB > 0 && (o.SwapMB < 256 || o.SwapMB%64 != 0) {
+	if !slices.Contains([]string{"recommended", "custom", "disk", "zram"}, o.Preset) || !slices.Contains([]string{"auto", "zstd", "lz4", "lzo-rle", "lzo"}, o.Algorithm) || o.ZramPct < 0 || o.ZramPct > 100 || o.Swappiness < -1 || o.Swappiness >= 150 || o.SwapMB < -1 || o.SwapMB > 2048 || o.SwapMB > 0 && (o.SwapMB < 256 || o.SwapMB%64 != 0) {
 		return errors.New("invalid memory options")
 	}
 	p := MemoryPlan{Swap: o.SwapMB, Algorithm: o.Algorithm, Early: o.Early, Swappiness: o.Swappiness}
@@ -268,11 +304,24 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 	if o.Preset == "zram" {
 		p.Swap = 0
 	}
-	if o.ZramPct > 0 && o.Preset != "disk" && r.Systemd {
-		p.Zram = min(2048, max(256, r.RAM*o.ZramPct/100))
-		if r.Pending {
-			p.Algorithm = s.Plan.Algorithm
-			p.Zram = s.Plan.Zram
+	if r.Container {
+		return errors.New("容器内禁止内存调优 / container blocked even with CAP_SYS_ADMIN")
+	}
+	if o.Preset == "zram" && o.ZramPct == 0 {
+		return errors.New("zram preset requires a positive percentage")
+	}
+	if o.ZramPct > 0 && o.Preset != "disk" {
+		if !r.Systemd || !r.ZramSupported || r.ZramBusy {
+			r.Warnings = append(r.Warnings, "zram_unavailable")
+			if o.Preset == "zram" || o.ExplicitZram {
+				return errors.New("zram unavailable or occupied / zram 不可用或被占用")
+			}
+		} else {
+			p.Zram = min(2048, max(256, r.RAM*o.ZramPct/100))
+			if r.Pending {
+				p.Algorithm = s.Plan.Algorithm
+				p.Zram = s.Plan.Zram
+			}
 		}
 	}
 	if p.Zram == 0 {
@@ -292,11 +341,11 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 			p.Swap = 0
 			r.Warnings = append(r.Warnings, "unsupported_fs")
 		}
-		if int64(p.Swap) > r.DiskFree-512 && p.Swap != 0 {
+		if int64(swapSpaceNeeded(p.Swap, s.Plan.Swap)) > r.DiskFree-512 && p.Swap != 0 {
 			return errors.New("swap must leave at least 512 MiB free")
 		}
 	}
-	if p.Swap == 0 && o.Preset != "zram" && r.DiskMax == 0 {
+	if p.Swap == 0 && o.Preset != "zram" && r.DiskMax == 0 && r.DiskExisting == 0 {
 		r.Warnings = append(r.Warnings, "low_disk")
 	}
 	if p.Swappiness < 0 {
@@ -312,8 +361,45 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 	if p.Early && !r.Systemd {
 		return errors.New("earlyoom requires systemd")
 	}
-	if p.Swap+p.Zram == 0 {
+	if p.Swap+p.Zram == 0 && (r.DiskExisting == 0 || o.Preset == "zram") {
 		return errors.New("no usable swap target / 没有可用的 swap 目标")
 	}
 	return nil
+}
+
+func (m Memory) container() bool {
+	if m.exists("/proc/vz") && !m.exists("/proc/bc") || m.exists("/.dockerenv") || m.exists("/run/.containerenv") {
+		return true
+	}
+	virt := m.read("/run/systemd/container")
+	if m.root == "/" && virt == "" {
+		virt = service.DetectVirt()
+	}
+	switch strings.ToLower(virt) {
+	case "docker", "podman", "lxc", "lxc-libvirt", "openvz", "nspawn", "systemd-nspawn", "container", "container-other", "wsl":
+		return true
+	}
+	return false
+}
+func (m Memory) zramProbe(s *memoryState, systemd bool, swaps map[string]swapEntry) (bool, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	supported := m.exists(zsys+"disksize") || m.exists(zsys)
+	if !supported {
+		_, e := m.ops.Run(ctx, "modinfo", "zram")
+		if e != nil {
+			_, e = m.ops.Run(ctx, "modprobe", "-n", "zram")
+		}
+		supported = e == nil
+	}
+	_, active := swaps[zdev]
+	busy := (active || number(m.read(zsys+"disksize")) > 0) && !m.ownsZram(s.Plan)
+	if systemd {
+		for _, unit := range []string{"zramswap.service", "zram-tools.service", "systemd-zram-setup@zram0.service"} {
+			if _, err := m.ops.Run(ctx, "systemctl", "is-active", "--quiet", unit); err == nil {
+				return supported, true
+			}
+		}
+	}
+	return supported, busy
 }

@@ -3379,7 +3379,9 @@ R2 私密配置文件路径（留空使用环境变量）	Private R2 settings fi
 磁盘 MiB（256–2048，64 的倍数）	Disk MiB (256–2048 in steps of 64)
 磁盘 MiB（0 关闭，256–2048，64 的倍数）	Disk MiB (0 disables, 256–2048 in steps of 64)
 zram 百分比（0 关闭，1–100）	zram percentage (0 disables, 1–100)
-压缩算法（auto / zstd / lz4 / lzo-rle）	Compression (auto / zstd / lz4 / lzo-rle)
+压缩算法（auto / zstd / lz4 / lzo-rle / lzo）	Compression (auto / zstd / lz4 / lzo-rle / lzo)
 交换倾向（0–149，留空自动）	Swappiness (0–149, leave blank for automatic)
 启用已安装的 earlyoom？低内存时可能终止进程。	Enable installed earlyoom? It can kill processes under memory pressure.
 确认更改交换空间和内存设置？请先保存工作。	Change swap and memory settings? Save your work first.
+容器中禁止修改交换空间和内核参数。	Swap and kernel changes are blocked inside containers.
+zram 不可用或已被占用，推荐方案改用磁盘交换空间。	zram is unavailable or in use. The recommended plan will use disk swap.

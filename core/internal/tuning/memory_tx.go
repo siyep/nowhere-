@@ -24,6 +24,17 @@ func (m Memory) Change(ctx context.Context, action string, o MemoryOptions, dry 
 		}
 		defer f.Close()
 	}
+	return m.changeLocked(ctx, action, o, dry)
+}
+
+// Shrinks truncate in place. Expansion keeps the old inode until commit.
+func swapSpaceNeeded(next, old int) int {
+	if next < old {
+		return next - old
+	}
+	return next
+}
+func (m Memory) changeLocked(ctx context.Context, action string, o MemoryOptions, dry bool) (MemoryReport, error) {
 	s, e := m.load()
 	if e != nil {
 		return MemoryReport{}, e
@@ -50,6 +61,9 @@ func (m Memory) Change(ctx context.Context, action string, o MemoryOptions, dry 
 	default:
 		return r, errors.New("unknown memory action")
 	}
+	if r.Container {
+		return r, errors.New("容器内禁止内存调优 / container blocked even with CAP_SYS_ADMIN")
+	}
 	if !r.Admin {
 		return r, errors.New("缺少 CAP_SYS_ADMIN / CAP_SYS_ADMIN required")
 	}
@@ -58,17 +72,22 @@ func (m Memory) Change(ctx context.Context, action string, o MemoryOptions, dry 
 	}
 	if r.Plan.Swap != 0 && r.Plan.Swap != s.Plan.Swap {
 		reserve := int64(512)
-		if _, active := m.swaps()[swapPath]; active {
+		if m.needBridge() {
 			reserve += 256
 		}
-		if int64(r.Plan.Swap)+reserve > r.DiskFree {
+		if int64(swapSpaceNeeded(r.Plan.Swap, s.Plan.Swap))+reserve > r.DiskFree {
 			return r, errors.New("insufficient space for safe swap resize")
 		}
 	}
 	if dry {
 		return r, nil
 	}
-	t := memTx{Memory: m, ctx: ctx, state: s}
+	if s.Inode != 0 || r.Plan.Swap > 0 {
+		if e = m.cleanSwapTemps(s); e != nil {
+			return r, e
+		}
+	}
+	t := memTx{Memory: m, ctx: ctx, state: s, force: o.Force}
 	if e = t.finish(t.apply(&r, fs, o.Replace, action == "remove")); e != nil {
 		return r, e
 	}
@@ -141,11 +160,16 @@ func (t *memTx) apply(r *MemoryReport, fs string, replace, remove bool) error {
 				if e := t.run("systemctl", "daemon-reload"); e != nil {
 					return e
 				}
-				return t.run("systemctl", "enable", "--now", unit)
+				return t.run("systemctl", "enable", unit)
 			})
 			if e := t.run("systemctl", "disable", "--now", unit); e != nil {
 				return e
 			}
+		}
+	}
+	if remove && r.Systemd {
+		if e := t.restoreScores(); e != nil {
+			return e
 		}
 	}
 	if e := t.files(next); e != nil {
@@ -153,11 +177,6 @@ func (t *memTx) apply(r *MemoryReport, fs string, replace, remove bool) error {
 	}
 	if r.Systemd && changed {
 		if e := t.run("systemctl", "daemon-reload"); e != nil {
-			return e
-		}
-	}
-	if remove && r.Systemd {
-		if e := t.restoreScores(); e != nil {
 			return e
 		}
 	}
@@ -215,7 +234,7 @@ func (t *memTx) save(remove bool) error {
 
 func (m Memory) checks(s *memoryState, r MemoryReport, swaps map[string]swapEntry) map[string]string {
 	checks := map[string]string{"capability": "ok", "capacity": "ok", "swapfile": "off", "zram": "off", "sysctl": "off", "thp": "off", "oom": "off"}
-	if !r.Admin {
+	if !r.Admin || r.Container {
 		checks["capability"] = "blocked"
 	}
 	if r.Available < r.RAM/10 || r.DiskFree < 512 {
@@ -236,8 +255,10 @@ func (m Memory) checks(s *memoryState, r MemoryReport, swaps map[string]swapEntr
 	}
 	if r.Managed {
 		checks["sysctl"] = "ok"
-		for k, v := range memValues(r.RAM, s.Plan) {
-			if m.read("/proc/sys/vm/"+k) != v {
+		// Compare against the applied plan, even after a kernel/RAM change.
+		for _, line := range strings.Split(strings.TrimSpace(s.Files[sysDrop]), "\n") {
+			key, v, ok := strings.Cut(line, " = ")
+			if !ok || m.read("/proc/sys/vm/"+strings.TrimPrefix(key, "vm.")) != v {
 				checks["sysctl"] = "drift"
 			}
 		}
@@ -250,13 +271,89 @@ func (m Memory) checks(s *memoryState, r MemoryReport, swaps map[string]swapEntr
 				}
 			}
 		}
-		for p, v := range s.Files {
-			if strings.HasSuffix(p, "/99-adam-memory.conf") && strings.HasPrefix(p, unitDir) {
-				if checks["oom"] != "drift" {
-					checks["oom"] = result(m.read(p) == strings.TrimSpace(v))
-				}
-			}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, unit := range []struct {
+		key, name string
+		enabled   bool
+	}{{"earlyoom", earlyUnit, s.Plan.Early}, {"zram_service", zunit, s.Plan.Zram > 0}} {
+		checks[unit.key] = "off"
+		if unit.enabled {
+			_, e := m.ops.Run(ctx, "systemctl", "is-enabled", "--quiet", unit.name)
+			_, active := m.ops.Run(ctx, "systemctl", "is-active", "--quiet", unit.name)
+			checks[unit.key] = result(e == nil && active == nil)
 		}
 	}
+	checks["persistent_files"] = "ok"
+	for path, v := range s.Files {
+		if !m.exists(path) || m.read(path) != strings.TrimSpace(v) {
+			checks["persistent_files"] = "drift"
+		}
+	}
+	for unit := range s.UnitScores {
+		if checks["oom"] == "drift" {
+			break
+		}
+		score := s.targetScore(unit)
+		if score == "" {
+			continue
+		}
+		pid, e := m.ops.Run(ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
+		checks["oom"] = result(e == nil && (number(pid) <= 1 || m.read("/proc/"+pid+"/oom_score_adj") == score))
+	}
+	var total, used int64
+	zprio, dprio := -32769, -32769
+	for path, v := range swaps {
+		total += v.Size
+		used += v.Used
+		if strings.HasPrefix(path, "/dev/zram") {
+			zprio = max(zprio, v.Priority)
+		} else {
+			dprio = max(dprio, v.Priority)
+		}
+	}
+	checks["low_ram_no_swap"] = result(r.RAM >= 900 || len(swaps) > 0)
+	checks["swap_used_high"] = result(total == 0 || used*5 <= total*4)
+	checks["zram_zswap_conflict"] = result(zprio == -32769 || m.read(zswap) != "Y" && m.read(zswap) != "1")
+	checks["swap_priority_order"] = result(zprio == -32769 || zprio > dprio)
+	checks["xanmod_zram_ready"] = result(!r.Pending && r.ZramSupported && !r.ZramBusy)
 	return checks
+}
+
+// RemoveForUninstall runs after confirmation under the caller's maintenance lock.
+// If the state is missing, remove only recognizable Adam-owned unit files.
+func (m Memory) RemoveForUninstall(ctx context.Context) error {
+	if m.exists(memState) {
+		if _, e := m.changeLocked(ctx, "remove", MemoryOptions{}, false); e != nil {
+			return e
+		}
+	}
+	changed := false
+	for _, name := range []string{zunit, earlyUnit} {
+		path := unitDir + name
+		if !m.exists(path) {
+			continue
+		}
+		body := m.read(path)
+		if name == zunit && !strings.Contains(body, "adam-core tune memory _zram-up") || name == earlyUnit && !strings.Contains(body, "Description=Adam optional low memory guard") {
+			continue
+		}
+		if m.exists("/run/systemd/system") {
+			if _, e := m.ops.Run(ctx, "systemctl", "disable", "--now", name); e != nil {
+				return e
+			}
+		}
+		for _, p := range []string{unitDir + "multi-user.target.wants/" + name, path} {
+			if e := os.Remove(m.path(p)); e != nil && !os.IsNotExist(e) {
+				return e
+			}
+		}
+		changed = true
+	}
+	if changed && m.exists("/run/systemd/system") {
+		_, e := m.ops.Run(ctx, "systemctl", "daemon-reload")
+		return e
+	}
+	return nil
 }

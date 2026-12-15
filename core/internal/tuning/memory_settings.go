@@ -3,17 +3,19 @@ package tuning
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/siyep/nowhere-/core/internal/config"
 )
 
 const (
-	sysDrop   = "/etc/sysctl.d/99-adam-memory.conf"
+	sysDrop   = "/etc/sysctl.d/99-z-adam-memory.conf"
 	thpDrop   = "/etc/tmpfiles.d/adam-memory.conf"
 	thpDir    = "/sys/kernel/mm/transparent_hugepage/"
 	earlyUnit = "adam-earlyoom.service"
@@ -24,7 +26,7 @@ func memValues(ram int, p MemoryPlan) map[string]string {
 	if p.Zram > 0 {
 		cluster = 0
 	}
-	if ram >= 1024 {
+	if ram >= 900 {
 		water = 50
 	}
 	return map[string]string{
@@ -46,6 +48,9 @@ func (t *memTx) setValue(path, value string) error {
 	old := currentValue(t.read(path))
 	if old == "" {
 		return fmt.Errorf("missing kernel value %s", path)
+	}
+	if path == zswap && old == "1" {
+		old = "Y"
 	}
 	if path == zswap && old == "0" {
 		old = "N"
@@ -79,14 +84,27 @@ func (t *memTx) files(next map[string]string) error {
 		if os.IsNotExist(e) {
 			continue
 		}
-		if e != nil || string(b) != content {
-			return fmt.Errorf("managed file changed: %s", p)
+		if e != nil || string(b) != content && !t.force {
+			return fmt.Errorf("managed file changed: %s (review it before remove --force)", p)
 		}
 		if _, keep := next[p]; !keep {
+			if st, e := os.Lstat(t.path(p)); e != nil || !st.Mode().IsRegular() {
+				return errors.New("unsafe managed path")
+			}
+
 			if e = os.Remove(t.path(p)); e != nil {
 				return e
 			}
 			t.deferUndo(func() error { return config.WriteAtomic(t.path(p), b, 0644) })
+			if dir := filepath.Dir(t.path(p)); strings.HasSuffix(dir, ".service.d") {
+				t.cleanup = append(t.cleanup, func() error {
+					e := os.Remove(dir)
+					if os.IsNotExist(e) || errors.Is(e, syscall.ENOTEMPTY) {
+						return nil
+					}
+					return e
+				})
+			}
 		}
 	}
 	for p, content := range next {
@@ -129,6 +147,7 @@ func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
 			t.deferUndo(func() error { return t.write(path, v) })
 		}
 	}
+	sys.WriteString("vm.dirty_bytes = 0\nvm.dirty_background_bytes = 0\n")
 	for k, v := range memValues(r.RAM, r.Plan) {
 		if e := t.setValue("/proc/sys/vm/"+k, v); e != nil {
 			return e
@@ -140,6 +159,19 @@ func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
 		if !t.exists(path) {
 			continue
 		}
+		if item.k == "defrag" {
+			choices := strings.Fields(strings.NewReplacer("[", "", "]", "").Replace(t.read(path)))
+			item.v = ""
+			for _, candidate := range []string{"defer+madvise", "madvise", "defer", "never"} {
+				if slices.Contains(choices, candidate) {
+					item.v = candidate
+					break
+				}
+			}
+			if item.v == "" {
+				continue
+			}
+		}
 		if e := t.setValue(path, item.v); e != nil {
 			return e
 		}
@@ -148,7 +180,7 @@ func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
 	lines := strings.Split(strings.TrimSpace(sys.String()), "\n")
 	slices.Sort(lines)
 	next[sysDrop] = strings.Join(lines, "\n") + "\n"
-	if thp.Len() > 0 {
+	if r.Systemd && thp.Len() > 0 {
 		next[thpDrop] = thp.String()
 	}
 	return nil
@@ -157,11 +189,34 @@ func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
 var oomUnits = map[string]int{"ssh": -900, "sshd": -900, "adam-xray": -500, "xray": -500, "snell": -500, "adam-realm": -500, "realm": -500, "nowhere": -500, "adam-caddy": -300, "caddy": -300, "adam-cloudflared": -300, "cloudflared": -300}
 
 func (t *memTx) oom(next map[string]string) error {
-	for unit, score := range oomUnits {
+	units := maps.Clone(oomUnits)
+	// Socket activation spawns the service. Socket units themselves have no
+	// MainPID and do not support [Service] OOMScoreAdjust.
+	if out, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=Triggers", "--value", "ssh.socket"); e == nil {
+		for _, name := range strings.Fields(out) {
+			if strings.HasSuffix(name, ".service") && filepath.Base(name) == name {
+				units[strings.TrimSuffix(name, ".service")] = -900
+			}
+		}
+	}
+	out, _ := t.ops.Run(t.ctx, "systemctl", "list-units", "--all", "--no-legend", "--plain", "snell-port@*.service")
+	for _, name := range strings.Fields(out) {
+		if validSnellInstance(name) {
+			units[strings.TrimSuffix(name, ".service")] = -500
+		}
+	}
+	seen := map[string]bool{}
+	for unit, score := range units {
 		out, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=LoadState", "--value", unit+".service")
 		if e != nil || out != "loaded" {
 			continue
 		}
+		id, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=Id", "--value", unit+".service")
+		if e != nil || !strings.HasSuffix(id, ".service") || filepath.Base(id) != id || seen[id] {
+			continue
+		}
+		seen[id] = true
+		unit = strings.TrimSuffix(id, ".service")
 		if _, ok := t.state.UnitScores[unit]; !ok {
 			before, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=OOMScoreAdjust", "--value", unit+".service")
 			if _, err := strconv.Atoi(before); e != nil || err != nil {
@@ -214,7 +269,7 @@ func (t *memTx) restoreScores() error {
 	// inherited scores still matching our drop-in, never reuse an old PID alone.
 	for unit, score := range t.state.UnitScores {
 		pid, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
-		if e != nil || number(pid) <= 1 || t.read("/proc/"+pid+"/oom_score_adj") != strconv.Itoa(oomUnits[unit]) {
+		if e != nil || number(pid) <= 1 || t.read("/proc/"+pid+"/oom_score_adj") != t.state.targetScore(unit) {
 			continue
 		}
 		key := t.processKey(pid)
@@ -249,16 +304,28 @@ func (t *memTx) early(ram int) (string, error) {
 	if t.run("systemctl", "is-active", "--quiet", "earlyoom.service") == nil || t.run("systemctl", "is-enabled", "--quiet", "earlyoom.service") == nil {
 		return "", errors.New("earlyoom already managed externally")
 	}
-	floor := 5
-	if ram <= 1024 {
-		floor = 10
+	thresholds := "-m 5,2 -s 5,2"
+	if ram < 900 {
+		thresholds = "-M 32768,16384 -S 65536,32768"
 	}
 	return fmt.Sprintf(`[Unit]
 Description=Adam optional low memory guard
 [Service]
-ExecStart=%s -m %d -s 10 --avoid '^(sshd|sshd-session|xray|snell-server|realm|nowhere|caddy|cloudflared)$'
+ExecStart=%s %s --avoid '^(adam-core|snell|systemd|sshd|sshd-session|xray|snell-server|realm|nowhere|caddy|cloudflared)$'
 Restart=on-failure
 [Install]
 WantedBy=multi-user.target
-`, binary, floor), nil
+`, binary, thresholds), nil
+}
+
+func validSnellInstance(name string) bool {
+	if !strings.HasPrefix(name, "snell-port@") || !strings.HasSuffix(name, ".service") {
+		return false
+	}
+	n, e := strconv.ParseUint(strings.TrimSuffix(strings.TrimPrefix(name, "snell-port@"), ".service"), 10, 16)
+	return e == nil && n > 0
+}
+func (s *memoryState) targetScore(unit string) string {
+	_, v, _ := strings.Cut(s.Files[unitDir+unit+".service.d/99-adam-memory.conf"], "OOMScoreAdjust=")
+	return strings.TrimSpace(v)
 }

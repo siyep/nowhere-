@@ -22,6 +22,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
+	"github.com/siyep/nowhere-/core/internal/tuning"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -108,6 +109,9 @@ func (n nowhereCLI) uninstallScript(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer updateLease.Close()
+	if err := tuning.HostMemory().RemoveForUninstall(ctx); err != nil {
+		return false, fmt.Errorf("memory cleanup: %w", err)
+	}
 
 	// Re-discover after taking the lock. Only remove rules the user approved.
 	paths = ports.Discover(ctx, "")

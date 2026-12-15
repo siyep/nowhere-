@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const zunit = "adam-zram.service"
@@ -30,7 +31,7 @@ WantedBy=multi-user.target
 
 func selectAlgorithm(raw, want string) string {
 	available := strings.Fields(strings.NewReplacer("[", "", "]", "").Replace(raw))
-	for _, alg := range []string{"zstd", "lz4", "lzo-rle"} {
+	for _, alg := range []string{"zstd", "lz4", "lzo-rle", "lzo"} {
 		if (want == "auto" || want == alg) && slices.Contains(available, alg) {
 			return alg
 		}
@@ -43,10 +44,24 @@ func (t *memTx) startZram(p *MemoryPlan) error {
 			return e
 		}
 	}
+	deadline := time.NewTimer(4 * time.Second)
+	defer deadline.Stop()
+	for !t.exists(zdev) || !t.exists(zsys+"disksize") {
+		select {
+		case <-t.ctx.Done():
+			return t.ctx.Err()
+		case <-deadline.C:
+			return errors.New("timeout waiting for /dev/zram0")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	if t.read(zsys+"disksize") != "0" {
 		return errors.New("zram0 in use or inaccessible")
 	}
 	alg := selectAlgorithm(t.read(zsys+"comp_algorithm"), p.Algorithm)
+	if alg == "" && t.boot {
+		alg = selectAlgorithm(t.read(zsys+"comp_algorithm"), "auto")
+	}
 	if alg == "" {
 		return errors.New("requested zram compression unavailable")
 	}
@@ -119,13 +134,22 @@ func (m Memory) ZramUnit(ctx context.Context, up bool) error {
 	if e != nil || s.Plan.Zram == 0 {
 		return e
 	}
-	if !m.admin() {
+	if m.container() || !m.admin() {
 		return errors.New("CAP_SYS_ADMIN required")
 	}
-	t := memTx{Memory: m, ctx: ctx, state: s}
+	t := memTx{Memory: m, ctx: ctx, state: s, boot: true}
 	p := s.Plan
 	if !up {
 		p.Zram = 0
 	}
-	return t.finish(t.zram(&p))
+	if up {
+		if _, busy := m.zramProbe(s, true, m.swaps()); busy {
+			return errors.New("zram0 managed externally")
+		}
+	}
+	if e = t.zram(&p); e == nil && up {
+		s.Plan = p
+		e = t.save(false)
+	}
+	return t.finish(e)
 }

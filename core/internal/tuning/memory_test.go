@@ -17,7 +17,7 @@ type memFake struct {
 	m                 Memory
 	fs, profile, fail string
 	free              int64
-	allocErr          error
+	allocErr, once    error
 	log               []string
 	enabled           map[string]bool
 	swaps             map[string]swapEntry
@@ -35,7 +35,7 @@ func (f *memFake) put(path, text string) {
 func (f *memFake) refresh() {
 	var b strings.Builder
 	for path, v := range f.swaps {
-		fmt.Fprintf(&b, "%s %s 1024 %d %d\n", path, v.Kind, v.Used, v.Priority)
+		fmt.Fprintf(&b, "%s %s %d %d %d\n", path, v.Kind, v.Size, v.Used, v.Priority)
 	}
 	f.put("/proc/swaps", b.String())
 }
@@ -47,7 +47,12 @@ func (f *memFake) Run(_ context.Context, cmd string, args ...string) (string, er
 	last := args[len(args)-1]
 	if cmd == "systemctl" {
 		switch args[0] {
+		case "list-units":
+			return "", nil
 		case "show":
+			if args[1] == "--property=Id" {
+				return last, nil
+			}
 			if last != "ssh.service" {
 				return "not-found", nil
 			}
@@ -74,6 +79,11 @@ func (f *memFake) Run(_ context.Context, cmd string, args ...string) (string, er
 	case "btrfs":
 		return f.profile, nil
 	case "swapon":
+		if f.once != nil {
+			e := f.once
+			f.once = nil
+			return "", e
+		}
 		if _, ok := f.swaps[last]; ok {
 			return "", syscall.EBUSY
 		}
@@ -117,7 +127,7 @@ func memoryFixture(t *testing.T) *memFake {
 	f.m = Memory{t.TempDir(), f}
 	f.refresh()
 	for p, v := range map[string]string{
-		"/proc/meminfo": "MemTotal: 1048576 kB\nMemAvailable: 400000 kB\n", "/proc/self/status": "CapEff: 00200000",
+		zdev: "", "/proc/sys/vm/dirty_bytes": "0", "/proc/sys/vm/dirty_background_bytes": "0", "/proc/meminfo": "MemTotal: 1048576 kB\nMemAvailable: 400000 kB\n", "/proc/self/status": "CapEff: 00200000",
 		"/etc/fstab": "/dev/sda2 none swap sw 0 0\n/swapfile none swap sw 0 0\n", "/swapfile": "cloud",
 		"/run/systemd/system/unit": "", zsys + "disksize": "0", zsys + "comp_algorithm": "[lzo-rle] lz4 zstd", zswap: "Y",
 		thpDir + "enabled": "[always] madvise never", thpDir + "defrag": "[always] defer+madvise",
@@ -150,7 +160,7 @@ func TestMemorySizing(t *testing.T) {
 		ram, z       int
 		floor, water string
 	}{{256, 256, "16384", "20"}, {1024, 512, "20971", "50"}, {8192, 2048, "65536", "50"}} {
-		r := MemoryReport{RAM: tc.ram, Systemd: true, Admin: true}
+		r := MemoryReport{RAM: tc.ram, Systemd: true, Admin: true, ZramSupported: true}
 		if e := f.m.plan(&memoryState{}, &r, recommended(), "ext4"); e != nil || r.Plan.Zram != tc.z {
 			t.Fatal(e, r)
 		}
@@ -166,11 +176,11 @@ func TestMemoryApplyResizeRemove(t *testing.T) {
 	o := recommended()
 	original := f.m.read("/etc/fstab")
 	r, e := f.m.Change(ctx, "apply", o, false)
-	if e != nil || r.Current.Algorithm != "zstd" || r.Current.Swappiness != 60 || len(r.Checks) != 7 {
+	if e != nil || r.Current.Algorithm != "zstd" || r.Current.Swappiness != 60 || len(r.Checks) < 14 {
 		t.Fatal(e, r)
 	}
 	for k, v := range r.Checks {
-		if v != "ok" {
+		if v != "ok" && v != "off" {
 			t.Fatal(k, v)
 		}
 	}
@@ -186,6 +196,10 @@ func TestMemoryApplyResizeRemove(t *testing.T) {
 	if _, e = f.m.Change(ctx, "apply", o, false); e != nil || len(f.log) > 0 {
 		t.Fatal(e, f.log)
 	}
+	v := f.swaps[swapPath]
+	v.Used = 1
+	f.swaps[swapPath] = v
+	f.refresh()
 	o.SwapMB = 512
 	if _, e = f.m.Change(ctx, "resize", o, false); e != nil {
 		t.Fatal(e)
@@ -229,7 +243,7 @@ func TestMemoryConstraints(t *testing.T) {
 		t.Fatal(e, f.log)
 	}
 	f = memoryFixture(t)
-	f.put("/run/reboot-required", "")
+	f.put("/run/reboot-required.pkgs", "linux-image-6.9")
 	if r, e := f.m.Change(ctx, "apply", o, true); e != nil || !slices.Contains(r.Warnings, "reboot_first") || r.Plan.Zram != 0 || r.Plan.Swappiness != 10 {
 		t.Fatal(r, e)
 	}
@@ -287,7 +301,7 @@ func TestMemoryAllocation(t *testing.T) {
 	if e := tx.finish(tx.allocate(swapPath, "btrfs", 1)); e == nil || f.m.exists(swapPath) {
 		t.Fatal(e)
 	}
-	if selectAlgorithm("[lzo-rle] lz4", "auto") != "lz4" || selectAlgorithm("[lzo-rle]", "auto") != "lzo-rle" || selectAlgorithm("[lzo]", "auto") != "" {
+	if selectAlgorithm("[lzo-rle] lz4", "auto") != "lz4" || selectAlgorithm("[lzo-rle]", "auto") != "lzo-rle" || selectAlgorithm("[lzo]", "auto") != "lzo" {
 		t.Fatal("algorithm fallback")
 	}
 }
@@ -339,6 +353,148 @@ func TestMemoryUnitAndEarlyoom(t *testing.T) {
 	}
 	f.put("/proc/sys/kernel/random/boot_id", "new-boot")
 	if _, e := f.m.Change(ctx, "remove", o, false); e != nil || f.m.read("/proc/123/oom_score_adj") != "0" {
+		t.Fatal(e, f.log)
+	}
+}
+
+func TestMemoryExistingCapacity(t *testing.T) {
+	f := memoryFixture(t)
+	f.swaps["/dev/sda2"] = swapEntry{Kind: "partition", Size: 512 * 1024}
+	for _, n := range []int{0, 512} {
+		f.swaps["/swapfile"] = swapEntry{Kind: "file", Size: int64(n * 1024)}
+		f.refresh()
+		o := recommended()
+		r, e := f.m.Change(t.Context(), "apply", o, true)
+		if e != nil || r.Plan.Swap != 512-n || len(r.Swaps) != 2 {
+			t.Fatal(r, e)
+		}
+		o.Preset = "custom"
+		o.SwapMB = 768
+		if r, e = f.m.Change(t.Context(), "apply", o, true); e != nil || r.Plan.Swap != 768 {
+			t.Fatal(r, e)
+		}
+	}
+	if diskLimit(1800, 20000, 10000) != 2048 || memValues(900, MemoryPlan{})["watermark_scale_factor"] != "50" {
+		t.Fatal("RAM reserve")
+	}
+}
+func TestMemoryContainerBlock(t *testing.T) {
+	for _, virt := range []string{"docker", "lxc", "podman", "nspawn", "openvz", "vz-marker"} {
+		f := memoryFixture(t)
+		if virt == "vz-marker" {
+			f.put("/proc/vz/status", "")
+		} else {
+			f.put("/run/systemd/container", virt)
+		}
+		r, e := f.m.Change(t.Context(), "apply", recommended(), false)
+		if e == nil || !r.Admin || !r.Container || len(f.log) != 0 || f.m.exists(memState) {
+			t.Fatal(virt, r, e, f.log)
+		}
+	}
+}
+func TestMemoryZramPreflight(t *testing.T) {
+	for _, mode := range []string{"unsupported", "allocated", "generator"} {
+		f := memoryFixture(t)
+		switch mode {
+		case "unsupported":
+			if e := os.RemoveAll(f.m.path(zsys)); e != nil {
+				t.Fatal(e)
+			}
+			f.fail = "mod"
+		case "allocated":
+			f.put(zsys+"disksize", "1024")
+		case "generator":
+			f.enabled["systemd-zram-setup@zram0.service"] = true
+		}
+		o := recommended()
+		if r, e := f.m.Change(t.Context(), "apply", o, false); e != nil || r.Current.Swappiness != 10 || r.Current.Zram != 0 || !slices.Contains(r.Warnings, "zram_unavailable") {
+			t.Fatal(mode, e, r)
+		}
+		o.ExplicitZram = true
+		if _, e := f.m.Change(t.Context(), "apply", o, true); e == nil {
+			t.Fatal(mode)
+		}
+		o.ExplicitZram = false
+		o.Preset = "zram"
+		if _, e := f.m.Change(t.Context(), "apply", o, true); e == nil {
+			t.Fatal(mode)
+		}
+	}
+}
+func TestMemorySwaponRetry(t *testing.T) {
+	if _, e := (linuxMemory{}).Run(t.Context(), "cat", "/nonexistent-adam-stderr-test"); e == nil || !strings.Contains(e.Error(), "nonexistent-adam-stderr-test") {
+		t.Fatal(e)
+	}
+	for _, failure := range []error{syscall.EINVAL, errors.New("swapon: skipping - it appears to have holes")} {
+		f := memoryFixture(t)
+		tx := memTx{Memory: f.m, ctx: t.Context()}
+		if e := tx.allocate(swapPath, "ext4", 1); e != nil {
+			t.Fatal(e)
+		}
+		f.once = failure
+		if e := tx.formatSwap(swapPath, 10, 1); e != nil || strings.Count(strings.Join(f.log, "\n"), "mkswap ") != 2 {
+			t.Fatal(e, f.log)
+		}
+		if e := f.m.removeInactive(swapPath); !errors.Is(e, syscall.EBUSY) {
+			t.Fatal(e)
+		}
+	}
+	f := memoryFixture(t)
+	tx := memTx{Memory: f.m, ctx: t.Context()}
+	f.allocErr = syscall.ENOSPC
+	if e := tx.finish(tx.allocate(swapPath, "xfs", 1)); !errors.Is(e, syscall.ENOSPC) || f.m.exists(swapPath) {
+		t.Fatal(e)
+	}
+}
+func TestMemoryBootAndUninstall(t *testing.T) {
+	f := memoryFixture(t)
+	ctx := t.Context()
+	f.put("/run/reboot-required.pkgs", "libc6")
+	f.put(zswap, "1")
+	f.put(thpDir+"defrag", "[always] madvise never")
+	if r, e := f.m.Change(ctx, "apply", recommended(), false); e != nil || r.Pending || r.Current.Zram == 0 || f.m.read(thpDir+"defrag") != "madvise" {
+		t.Fatal(r, e)
+	}
+	if e := f.m.ZramUnit(ctx, false); e != nil || f.m.read(zswap) != "Y" {
+		t.Fatal(e)
+	}
+	f.put(zsys+"comp_algorithm", "[lzo] lz4")
+	f.put("/proc/meminfo", "MemTotal: 995000 kB\nMemAvailable: 400000 kB\n")
+	if e := f.m.ZramUnit(ctx, true); e != nil {
+		t.Fatal(e)
+	}
+	if r, e := f.m.Status(); e != nil || r.Current.Algorithm != "lz4" || r.Checks["sysctl"] != "ok" {
+		t.Fatal(r, e)
+	}
+	if e := f.m.RemoveForUninstall(ctx); e != nil || f.m.exists(memState) || f.m.exists(unitDir+zunit) || f.m.exists(unitDir+"ssh.service.d") {
+		t.Fatal(e, f.log)
+	}
+	f.put(unitDir+zunit, zservice)
+	if e := f.m.RemoveForUninstall(ctx); e != nil || f.m.exists(unitDir+zunit) {
+		t.Fatal(e)
+	}
+}
+func TestMemoryRollbackAndForce(t *testing.T) {
+	f := memoryFixture(t)
+	ctx := t.Context()
+	o := recommended()
+	f.put(swapPath+".bridge", "stale")
+	f.put(swapPath+".rollback", "stale")
+	if _, e := f.m.Change(ctx, "apply", o, false); e != nil || f.m.exists(swapPath+".bridge") || f.m.exists(swapPath+".rollback") {
+		t.Fatal(e)
+	}
+	f.free = 400
+	o.SwapMB = 512
+	if _, e := f.m.Change(ctx, "resize", o, false); e != nil || strings.Contains(strings.Join(f.log, " "), "bridge") {
+		t.Fatal(e, f.log)
+	}
+	f.put(sysDrop, "edited")
+	f.log = nil
+	if _, e := f.m.Change(ctx, "remove", o, false); e == nil || !f.enabled[zunit] || slices.Contains(f.log, "systemctl enable --now "+zunit) || f.swaps[zdev].Priority != 100 {
+		t.Fatal(e, f.log)
+	}
+	o.Force = true
+	if _, e := f.m.Change(ctx, "remove", o, false); e != nil || f.m.exists(sysDrop) {
 		t.Fatal(e, f.log)
 	}
 }

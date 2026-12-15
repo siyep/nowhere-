@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -17,6 +18,9 @@ import (
 )
 
 var memoryWarnings = map[string]string{
+	"container":        "容器中禁止修改交换空间和内核参数。",
+	"zram_unavailable": "zram 不可用或已被占用，推荐方案改用磁盘交换空间。",
+
 	"no_admin":       "缺少 CAP_SYS_ADMIN，容器内无法启用 swap 或 zram。",
 	"no_systemd":     "非 systemd 环境，跳过 zram 服务和 OOM 保活。",
 	"reboot_first":   "检测到待重启更新，请重启后再启用或调整 zram。",
@@ -52,12 +56,15 @@ func (t tuningCLI) memoryMenu(ctx context.Context) error {
 		}
 		if a[0] == "resize" || a[0] == "custom" {
 			custom := a[0] == "custom"
-			fields := []struct{ k, label, def string }{{"swap-mb", "磁盘 MiB（256–2048，64 的倍数）", strconv.Itoa(r.DiskMax)}, {"zram-pct", "zram 百分比（0 关闭，1–100）", "50"}, {"zram-algo", "压缩算法（auto / zstd / lz4 / lzo-rle）", "auto"}, {"swappiness", "交换倾向（0–149，留空自动）", ""}}
+			fields := []struct{ k, label, def string }{{"swap-mb", "磁盘 MiB（256–2048，64 的倍数）", strconv.Itoa(r.DiskMax)}, {"zram-pct", "zram 百分比（0 关闭，1–100）", "50"}, {"zram-algo", "压缩算法（auto / zstd / lz4 / lzo-rle / lzo）", "auto"}, {"swappiness", "交换倾向（0–149，留空自动）", ""}}
 			if custom {
 				a = []string{"apply", "--preset", "custom"}
 				fields[0].label = "磁盘 MiB（0 关闭，256–2048，64 的倍数）"
 			} else {
 				fields = fields[:1]
+				if r.DiskMax == 0 {
+					fields[0].def = strconv.Itoa(max(256, r.Current.Swap))
+				}
 			}
 			for _, f := range fields {
 				value, e := t.ui.Line(t.loc.T(f.label) + " [" + f.def + "] ")
@@ -111,6 +118,9 @@ func (t tuningCLI) memory(ctx context.Context, args []string) error {
 	if op != "status" {
 		fs.BoolVar(&dry, "dry-run", false, "")
 	}
+	if op == "remove" {
+		fs.BoolVar(&o.Force, "force", false, "")
+	}
 	if op == "apply" || op == "resize" {
 		fs.IntVar(&o.SwapMB, "swap-mb", -1, "")
 	}
@@ -127,6 +137,9 @@ func (t tuningCLI) memory(ctx context.Context, args []string) error {
 	}
 	invalid := false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "zram-pct" && o.ZramPct > 0 {
+			o.ExplicitZram = true
+		}
 		if (f.Name == "swap-mb" || f.Name == "swappiness") && strings.HasPrefix(f.Value.String(), "-") {
 			invalid = true
 		}
@@ -157,6 +170,9 @@ func (t tuningCLI) memory(ctx context.Context, args []string) error {
 			r, e = m.Change(ctx, op, o, false)
 		}
 	}
+	if e != nil && r.Schema == 0 {
+		return e
+	}
 	if *js {
 		if err := json.NewEncoder(t.out).Encode(r); err != nil {
 			return err
@@ -172,7 +188,7 @@ func printMemoryChecks(w io.Writer, loc i18n.Localizer, checks map[string]string
 		return
 	}
 	fmt.Fprintln(w, loc.T("内存优化"))
-	for _, k := range []string{"capability", "capacity", "swapfile", "zram", "sysctl", "thp", "oom"} {
+	for _, k := range slices.Sorted(maps.Keys(checks)) {
 		fmt.Fprintf(w, "  %-12s %s\n", k, checks[k])
 	}
 }
