@@ -183,7 +183,7 @@ The following describes the published v8.9 release.
 4) Script      Update this script (SHA-256 verified) / reinstall shortcuts
 5) Firewall    ufw / firewalld: install, allow and remove ports, sync managed ports, enable / disable
 6) Fail2ban    SSH brute-force protection: ban time, banned IPs, enable / disable
-7) Tuning      TCP tuning (tcpfit) / XanMod kernel / DNS / IPv4·IPv6 priority / disable IPv6 / SSH key login
+7) Tuning      TCP tuning (tcpfit) / Memory optimization / XanMod kernel / DNS / IPv4·IPv6 priority / disable IPv6 / SSH key login
 8) Maintenance Two-stage watchdog / auto-updates / encrypted backup & restore / doctor / repair-all / notify / export
 9) Realm       TCP/UDP/WS/WSS port forwarding, batch rules, TOML validation, export/import, repair
 10) Proxy      Domain reverse proxy (Caddy auto-HTTPS multi-site & Cloudflare Tunnel)
@@ -256,6 +256,25 @@ adam xray outbound remove --name home
 Use a 0600 JSON file or `--file -`. Example shape: `{"protocol":"socks","address":"PUBLIC_IP","port":1080,"user":"USER","password":"PASSWORD"}`. Use a distinct public upstream IP, never this host. Supported profiles include SOCKS5 (`socks`), HTTP (`http`), own `vless` nodes (`uuid`, `sni`, optionally REALITY `publicKey` and `shortId`), and one `wireguard`/WARP peer (`secretKey`, `publicKey`, `local` CIDR array, optional three-byte `reserved`). Protect unencrypted upstream connections with a trusted network.
 
 Private-network and China block rules precede exit rules. Domain rules require a visible domain. Unmatched traffic stays direct unless covered by `all`. Matched traffic fails closed by default. **`--failure direct` can expose the server IP** when Xray's observatory detects failure. While routes exist, client DNS ports 53/853 are blocked, proxy domains are passed upstream, and WireGuard DNS uses 1.1.1.1 through the tunnel. Client-side DNS and DoH need separate controls. Doctor checks each upstream in isolation against api.ipify.org. Removal may restore direct access.
+
+### Memory optimization
+
+Open **Tuning → Memory optimization** immediately above XanMod. On 512 MiB–1 GiB hosts, optimize before installing a kernel. Review the status and preview before applying.
+
+```console
+adam tune memory status --json
+adam tune memory apply --preset recommended --dry-run
+adam tune memory apply --yes
+adam tune memory apply --preset custom --swap-mb 1024 --zram-pct 50 --zram-algo auto --swappiness 60 --yes
+adam tune memory resize --swap-mb 512 --yes
+adam tune memory remove --yes
+```
+
+The recommended preset uses one zram device (half of RAM, 256–2048 MiB, priority 100, zstd → lz4 → lzo-rle → lzo) and `/swapfile.adam` (priority 10). The target is 1 GiB below 1800 MiB of usable RAM and 2 GiB otherwise. Existing disk swap counts toward the target. Use an explicit custom size to override it. The limit is 25% of available disk, reserving at least 15% of the volume or 1 GiB, whichever is larger. Round down to 64 MiB and skip disk swap below 256 MiB. Custom files use 256–2048 MiB in 64 MiB steps with at least 512 MiB left. Shrinking in place requires 512 MiB free upfront, or 768 MiB with a bridge. A temporary 256 MiB swap bridges a resize only when active pages exceed free zram capacity. Swapoff stops if usage exceeds 85% of available memory. No partition or provider `/swapfile` is modified. Only `--replace-existing` allows replacing an unmanaged `/swapfile.adam`, which is saved for removal.
+
+Use `--preset disk` or `--preset zram` for a single tier. `--swap-mb 0` or `--zram-pct 0` disables that tier. Swappiness defaults to 60 with zram or 10 with disk alone. Adam temporarily disables zswap for zram. A pending kernel change defers zram. If zram is unavailable or occupied the recommended preset falls back to disk, while an explicit zram request fails. Changes require root and CAP_SYS_ADMIN and are blocked in containers even with this capability. Without systemd, zram, persistent THP settings and OOM protection are skipped. The optional `--with-earlyoom` requires an existing /usr/bin/earlyoom. No packages are installed.
+
+Dedicated sysctl and THP settings and systemd OOM adjustments protect SSH and managed services without restarting them. Keep `/var/lib/adam/memory-state.json` private for rollback. Self-uninstall stops application services first and removes managed memory settings, including local edits. If the state is corrupt or swapoff is unsafe, Adam disables its memory units and prints manual cleanup guidance. If managed files such as `/etc/sysctl.d/99-z-adam-memory.conf` changed, review them before using `adam tune memory remove --force` to discard edits. Doctor and fleet report swap pressure, priority, kernel readiness, service health, live OOM scores and configuration drift. Fleet reports memory advisories without blocking upgrades. Keep `/swapfile.adam` and `/var/lib/adam/memory-backups` root-owned with modes 0600 and 0700 respectively. All four commands support credential-free `--json` (schema 1).
 
 ### SSH key login in Tuning
 

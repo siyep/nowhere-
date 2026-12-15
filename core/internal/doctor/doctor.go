@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/realm"
+	"github.com/siyep/nowhere-/core/internal/tuning"
 	"github.com/siyep/nowhere-/core/internal/xray"
 	"io"
 	"os"
@@ -56,6 +57,7 @@ type Certificate struct {
 	Days    int    `json:"days_left"`
 }
 type Report struct {
+	Memory          map[string]string        `json:"memory,omitempty"`
 	Certificates    []Certificate            `json:"certificates"`
 	ExitIPs         []string                 `json:"exit_ips,omitempty"`
 	Reality         []xray.DestinationReport `json:"reality,omitempty"`
@@ -183,6 +185,13 @@ func Collect(opts Options) Report {
 		PermIssueCount: len(permIssues),
 		PermIssues:     permIssues,
 	}
+	if prefix == "" {
+		if m, e := tuning.HostMemory().Status(); e == nil {
+			report.Memory = m.Checks
+		} else {
+			report.Memory = map[string]string{"state": "error"}
+		}
+	}
 	if opts.InspectListeners {
 		report.Listeners = managedListeners(prefix)
 	}
@@ -260,6 +269,17 @@ func permissionIssues(rooted func(string) string, initBackend string) []string {
 		{0o027, groupReadable},
 	}
 	issues := make([]string, 0)
+	for _, item := range []struct {
+		path string
+		mode os.FileMode
+	}{
+		{"/var/lib/adam/memory-state.json", 0600}, {"/swapfile.adam", 0600}, {"/var/lib/adam/memory-backups", os.ModeDir | 0700},
+	} {
+		path := rooted(item.path)
+		if st, e := os.Lstat(path); e == nil && (st.Mode() != item.mode || st.Sys().(*syscall.Stat_t).Uid != 0) {
+			issues = append(issues, path)
+		}
+	}
 	for _, scope := range scopes {
 		for _, path := range scope.paths {
 			paths := []string{rooted(path)}

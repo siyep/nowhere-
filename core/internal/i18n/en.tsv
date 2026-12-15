@@ -3357,3 +3357,32 @@ R2 私密配置文件路径（留空使用环境变量）	Private R2 settings fi
 导出目录含明文凭证，请妥善保管，切勿公开分享。	Exported files contain plaintext credentials. Keep the directory private.
 已跳过不支持或缺少中转的链路	Skipped an unsupported chain or missing relay
 设置全局生效。嗅探用于全部节点，UDP 开关只控制默认直连，住宅出口与 CN 屏蔽优先。	Global settings. Sniffing applies to all nodes. UDP controls default direct traffic only. Residential and CN blocking rules take priority.
+内存优化（512 MiB–1 GiB 建议先优化再装内核）	Memory optimization (512 MiB–1 GiB: optimize before installing a kernel)
+内存优化	Memory optimization
+缺少 CAP_SYS_ADMIN，容器内无法启用 swap 或 zram。	CAP_SYS_ADMIN is missing. Swap and zram are blocked in this container.
+非 systemd 环境，跳过 zram 服务和 OOM 保活。	Without systemd, the zram service and OOM protection are skipped.
+检测到待重启更新，请重启后再启用或调整 zram。	A restart is pending. Reboot before enabling or resizing zram.
+磁盘安全额度不足 256 MiB，仅使用可用的 zram。	Less than 256 MiB is safe for disk swap. Use zram only if available.
+保留已有的非托管 /swapfile.adam，替换须显式指定 --replace-existing。	Keeping unmanaged /swapfile.adam. To replace it, explicitly select --replace-existing.
+文件系统不支持安全创建交换文件，跳过磁盘 swap。	Unsupported filesystem. Disk swap will be skipped.
+可用内存	Available memory
+磁盘可用	Free disk
+当前托管配置	Current managed settings
+预计配置	Planned settings
+推荐磁盘 swap	Recommended disk swap
+其他交换设备数	Other swap devices
+先用压缩内存，再用磁盘兜底。不会修改云商 /swapfile 或交换分区。	Use compressed RAM first and disk swap second. Provider /swapfile and partitions stay untouched.
+一键推荐（50% zram + 安全磁盘额度）	Recommended (50% zram and disk swap within safe limits)
+自定义交换空间和内核参数	Customize swap and kernel settings
+调整托管交换文件大小	Resize the managed swap file
+卸载内存优化并恢复原值	Remove memory optimization and restore previous values
+磁盘 MiB（256–2048，64 的倍数）	Disk MiB (256–2048 in steps of 64)
+磁盘 MiB（0 关闭，256–2048，64 的倍数）	Disk MiB (0 disables, 256–2048 in steps of 64)
+zram 百分比（0 关闭，1–100）	zram percentage (0 disables, 1–100)
+压缩算法（auto / zstd / lz4 / lzo-rle / lzo）	Compression (auto / zstd / lz4 / lzo-rle / lzo)
+交换倾向（0–149，留空自动）	Swappiness (0–149, leave blank for automatic)
+启用已安装的 earlyoom？低内存时可能终止进程。	Enable installed earlyoom? It can kill processes under memory pressure.
+确认更改交换空间和内存设置？请先保存工作。	Change swap and memory settings? Save your work first.
+容器中禁止修改交换空间和内核参数。	Swap and kernel changes are blocked inside containers.
+zram 不可用或已被占用，推荐方案改用磁盘交换空间。	zram is unavailable or in use. The recommended plan will use disk swap.
+内存优化未完全清理。请用 swapon --show 检查活动交换设备，核对 /etc/fstab 和 /var/lib/adam/memory-state.json，确认内存充足后再手动清理。	Memory cleanup incomplete. Check active swaps with swapon --show, review /etc/fstab and /var/lib/adam/memory-state.json, and ensure enough RAM is available before manual cleanup.

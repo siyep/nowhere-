@@ -220,6 +220,7 @@ func (g guide) doctor(rep doctor.Report) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	g.heading("一键诊断（只读，不改任何配置）")
+	printMemoryChecks(g.out, g.loc, rep.Memory)
 	fmt.Fprintln(g.out, g.loc.T("管理脚本 :"), rep.ScriptVersion, g.loc.T("（适配 Nowhere"), rep.TargetNWVersion+g.loc.T("） 语言：")+rep.Lang)
 	for _, item := range []struct {
 		name, state string

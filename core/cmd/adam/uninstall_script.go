@@ -22,6 +22,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/selfupdate"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/snell"
+	"github.com/siyep/nowhere-/core/internal/tuning"
 	"github.com/siyep/nowhere-/core/internal/xray"
 )
 
@@ -108,7 +109,6 @@ func (n nowhereCLI) uninstallScript(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer updateLease.Close()
-
 	// Re-discover after taking the lock. Only remove rules the user approved.
 	paths = ports.Discover(ctx, "")
 	current := scriptFirewallRules(ports.Collect(paths), paths.SSHPorts)
@@ -164,6 +164,9 @@ func (n nowhereCLI) uninstallScript(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	g.print("已删除 Adam 的定时器和维护计划")
+	if err := tuning.HostMemory().RemoveForUninstall(ctx); err != nil {
+		fmt.Fprintln(n.out, n.loc.T("内存优化未完全清理。请用 swapon --show 检查活动交换设备，核对 /etc/fstab 和 /var/lib/adam/memory-state.json，确认内存充足后再手动清理。"), err)
+	}
 	deleted, err := selfupdate.RemoveManager(managerBinDir)
 	if err != nil {
 		return false, err

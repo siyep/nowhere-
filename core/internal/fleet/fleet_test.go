@@ -57,7 +57,7 @@ func TestRedactAndExport(t *testing.T) {
 	ns := sample()
 	r := func(n Node, b []byte, a ...string) ([]byte, error) {
 		if a[0] == "status" {
-			return []byte(`{"schema_version":1,"services":{"xray":{"installed":true,"state":"secret"}},"password":"secret"}`), nil
+			return []byte(`{"schema_version":1,"services":{"xray":{"installed":true,"state":"secret"}},"password":"secret","memory":{"oom":"drift","zram":"secret","secret":"low"}}`), nil
 		}
 		switch a[2] {
 		case "surge":
@@ -69,7 +69,7 @@ func TestRedactAndExport(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if e := ns.Run(&out, r, "status", false); e != nil || strings.Contains(out.String(), "secret") {
+	if e := ns.Run(&out, r, "status", false); e != nil || !strings.Contains(out.String(), "memory.oom=drift") || strings.Contains(out.String(), "secret") {
 		t.Fatal(e, out.String())
 	}
 	dir := t.TempDir() + "/new"
@@ -401,6 +401,18 @@ func TestEgernMissingRelay(t *testing.T) {
 			}
 		} else if len(warnings) > 0 || !strings.Contains(string(b), "prev_hop: edge-1") || !strings.Contains(string(b), "prev_hop: exit-1") {
 			t.Fatal(string(b), warnings)
+		}
+	}
+}
+
+func TestMemoryUpgradeAdvisories(t *testing.T) {
+	for _, key := range []string{"low_ram_no_swap", "swap_used_high", "zram_zswap_conflict", "swap_priority_order", "xanmod_zram_ready", "sysctl"} {
+		var out bytes.Buffer
+		e := sample().Run(&out, func(Node, []byte, ...string) ([]byte, error) {
+			return []byte(fmt.Sprintf(`{"schema_version":1,"services":{},"memory":{%q:"drift"}}`, key)), nil
+		}, "upgrade", false)
+		if (e != nil) != (key == "sysctl") || !strings.Contains(out.String(), "memory."+key+"=drift") {
+			t.Fatal(key, e, out.String())
 		}
 	}
 }
