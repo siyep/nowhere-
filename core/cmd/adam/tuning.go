@@ -54,6 +54,9 @@ func handleTuning(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18
 func (t tuningCLI) run(action string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
+	if action == "memory" {
+		return t.memory(ctx, args)
+	}
 	if action == "status" {
 		if t.interactive() {
 			return t.status(ctx)
@@ -552,6 +555,7 @@ func (t tuningCLI) menu() error {
 	actions := []choice{
 		{"tcpfit", "TCP 调优（tcpfit：按本机实测推导参数，可回滚）"},
 		{"tcpfit-menu", "tcpfit 状态 / 回滚 / 更新"},
+		{"memory", "内存优化（512 MiB–1 GiB 建议先优化再装内核）"},
 		{"xanmod", "安装 / 更新 XanMod 内核（BBR v3，仅 x86_64）"},
 		{"xanmod-remove", "卸载 XanMod 内核"},
 		{"dns", "DNS 设置（查看 / 修改 / 恢复）"},

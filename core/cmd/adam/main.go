@@ -341,6 +341,7 @@ func printDoctorText(w io.Writer, rep doctor.Report, loc i18n.Localizer) {
 	fmt.Fprintf(w, "host=%s lang=%s ntp=%s disk_mb=%d firewall=%s perm_issues=%d\n",
 		rep.Hostname, rep.Lang, rep.NTPSync, rep.DiskAvailMB, rep.Firewall, rep.PermIssueCount)
 	fmt.Fprintf(w, "%s watchdog=%s maintain=%s\n", loc.T("定时任务:"), rep.Timers.Watchdog, rep.Timers.Maintain)
+	printMemoryChecks(w, loc, rep.Memory)
 	fmt.Fprintln(w, loc.T("服务状态:"))
 	fmt.Fprintf(w, "  %-12s state=%-14s installed=%-5t role=%s\n",
 		"nowhere", rep.Services.Nowhere.State, rep.Services.Nowhere.Installed, rep.Services.Nowhere.Role)
@@ -565,6 +566,7 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "fw [list|status|allow|deny|on|off|sync]", loc.T("防火墙管理（ufw）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "apply <file|--env> [--dry-run]", loc.T("声明式无头部署（支持 KEY=VAL 或 KEY=\"VAL\" 配置档）"))
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
+	fmt.Fprintf(w, "  %-46s %s\n", "tune memory status|apply|resize|remove [--json]", loc.T("内存优化"))
 	fmt.Fprintf(w, "  %-46s %s\n", "core set|list|unlock|rollback <name>", loc.T("核心版本管理"))
 	fmt.Fprintf(w, "  %-46s %s\n", "fleet list|status|doctor|upgrade|backup|export", loc.T("主节点管理及备份"))
 	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--new-ip IP] [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/siyep/nowhere-/core/internal/cert"
 	"github.com/siyep/nowhere-/core/internal/realm"
+	"github.com/siyep/nowhere-/core/internal/tuning"
 	"github.com/siyep/nowhere-/core/internal/xray"
 	"io"
 	"os"
@@ -56,6 +57,7 @@ type Certificate struct {
 	Days    int    `json:"days_left"`
 }
 type Report struct {
+	Memory          map[string]string        `json:"memory,omitempty"`
 	Certificates    []Certificate            `json:"certificates"`
 	ExitIPs         []string                 `json:"exit_ips,omitempty"`
 	Reality         []xray.DestinationReport `json:"reality,omitempty"`
@@ -182,6 +184,11 @@ func Collect(opts Options) Report {
 		},
 		PermIssueCount: len(permIssues),
 		PermIssues:     permIssues,
+	}
+	if prefix == "" {
+		if m, e := tuning.HostMemory().Status(); e == nil {
+			report.Memory = m.Checks
+		}
 	}
 	if opts.InspectListeners {
 		report.Listeners = managedListeners(prefix)

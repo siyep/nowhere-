@@ -96,6 +96,21 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(f.terminal("", adam, "shortcuts"), "Shortcut commands installed", "快捷命令已安装完成")
 	expect(f.terminal("", adam, "watchdog"), "No enabled managed services to check", "暂无已启用的受管服务需要巡检")
 	t.Log("installed Adam and opened its menu in the clean container")
+	panel := f.terminal("3\n0\n\n0\n", adam, "tune")
+	expect(panel, "3) Memory optimization", "3) 内存优化")
+	expect(panel, "1) Recommended", "1) 一键推荐")
+	expect(panel, "4) Remove memory optimization", "4) 卸载内存优化")
+	f.require(utf8.ValidString(panel.stdout) && !strings.Contains(panel.stdout, "�"), "invalid memory menu text")
+	status := f.command(adam, "tune", "memory", "status", "--json")
+	f.success(status)
+	f.require(strings.Contains(status.stdout, `"schema_version":1`) && strings.Contains(status.stdout, `"checks":`), "missing memory schema")
+	if strings.Contains(status.stdout, `"cap_sys_admin":false`) {
+		dry := f.command(adam, "tune", "memory", "apply", "--dry-run", "--json")
+		f.reject(dry, "unprivileged swap must be blocked")
+		f.require(strings.Contains(dry.stderr, "CAP_SYS_ADMIN"), "missing capability warning")
+	}
+	f.checkFile("/swapfile.adam", "-e", false)
+	t.Log(lang + ": memory menu and read-only status verified")
 
 	run := func(args ...string) result {
 		return f.command(append([]string{adam, "--yes", "--non-interactive"}, args...)...)
