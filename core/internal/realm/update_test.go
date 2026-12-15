@@ -45,3 +45,39 @@ func TestRealmVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestRealmFloorAndPins(t *testing.T) {
+	for _, tc := range []struct {
+		tag, pin string
+		strict   bool
+		want     string
+		reject   bool
+	}{
+		{"", "", false, "", false}, {"v2.9.5", "", false, "", true}, {"v2.9.6-rc1", "", true, "", true},
+		{"v2.9.6", "", true, "v2.9.6", false}, {"", "v2.8.0", false, "v2.8.0", false},
+		{"v2.10.0", "v2.8.0", false, "", true}, {"v2.10.0", "v2.8.0", true, "v2.10.0", false},
+	} {
+		got, e := selectTag(tc.tag, tc.pin, tc.strict)
+		if got != tc.want || (e != nil) != tc.reject {
+			t.Fatal(tc, got, e)
+		}
+	}
+}
+
+func TestReleaseForOldLatest(t *testing.T) {
+	var tags []string
+	fetch := func(_ context.Context, repo, tag string) (netdl.Release, error) {
+		if repo != "zhboner/realm" {
+			t.Fatal(repo)
+		}
+		tags = append(tags, tag)
+		if tag == "" {
+			tag = "v2.9.5"
+		}
+		return netdl.Release{Tag: tag}, nil
+	}
+	got, err := releaseFor(context.Background(), fetch, "")
+	if err != nil || got.Tag != minimumTag || len(tags) != 2 || tags[0] != "" || tags[1] != minimumTag {
+		t.Fatalf("release %q, requests %q, error %v", got.Tag, tags, err)
+	}
+}

@@ -1,6 +1,7 @@
 package ports
 
 import (
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,5 +86,18 @@ LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:(("httpd",pid=2,fd=4))`, func(s string) 
 	}
 	if _, e = r.zoneCommands("no zone"); e == nil {
 		t.Fatal("invalid zone accepted")
+	}
+}
+
+func TestSnellBindingsLegacyIPv6(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snell-server.conf")
+	data := "listen = ::0:19120, [::1]:19121, 127.0.0.1:19122, ::0:0, ::0:65536, bad:19123, ::0:invalid\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got := SnellBindings(Paths{SnellConf: path})
+	want := []netip.AddrPort{netip.MustParseAddrPort("[::]:19120"), netip.MustParseAddrPort("[::1]:19121"), netip.MustParseAddrPort("127.0.0.1:19122")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

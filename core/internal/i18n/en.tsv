@@ -2014,7 +2014,7 @@ SHA512 校验失败（官方	SHA512 verification failed (official
 SHA512 校验通过（	SHA512 verified (
 TCP 保活间隔 tcp_keepalive（秒，默认 15）: 	TCP keepalive interval tcp_keepalive (seconds, default 15): 
 TCP 连接超时 tcp_timeout（秒，默认 5）: 	TCP connect timeout tcp_timeout (seconds, default 5): 
-UDP 会话超时 udp_timeout（秒，默认 30）: 	UDP session timeout udp_timeout (seconds, default 30): 
+UDP 会话超时 udp_timeout（秒，默认 60，留空保留当前值）: 	UDP session timeout udp_timeout (seconds, default 60, Enter keeps current value): 
 WS Path（回车默认随机路径 	WS Path (Enter for random path 
 Xray ≥ v26.9.8 的 REALITY 服务端会拒绝不带 X25519MLKEM768 的 ClientHello，	Xray >= v26.9.8 REALITY servers reject ClientHellos without X25519MLKEM768; 
 Xray 转发监听地址调整失败，已恢复原规则配置	Failed to adjust Xray forward listen addresses; restored original rule configs

@@ -20,6 +20,42 @@ import (
 
 const versionPath = directory + "/version.txt"
 
+const minimumTag = "v2.9.6"
+
+// An explicit core set can replace a pin. Ordinary installs must honor it,
+// including reinstalls of versions pinned before the minimum was introduced.
+func selectTag(tag, pin string, strict bool) (string, error) {
+	if pin != "" && !strict {
+		if tag != "" && tag != pin {
+			return "", fmt.Errorf("Realm pinned to %s, use adam core set realm or unlock first", pin)
+		}
+		tag = pin
+	}
+	if tag != "" {
+		v, e := netdl.ParseVersion(tag)
+		if e != nil {
+			return "", e
+		}
+		floor, _ := netdl.ParseVersion(minimumTag)
+		if tag != pin && v.Compare(floor) < 0 {
+			return "", fmt.Errorf("Realm requires %s or later", minimumTag)
+		}
+	}
+	return tag, nil
+}
+
+func releaseFor(ctx context.Context, fetch func(context.Context, string, string) (netdl.Release, error), tag string) (netdl.Release, error) {
+	release, err := fetch(ctx, "zhboner/realm", tag)
+	if err == nil && tag == "" {
+		v, e := netdl.ParseVersion(release.Tag)
+		floor, _ := netdl.ParseVersion(minimumTag)
+		if e == nil && v.Compare(floor) < 0 {
+			return fetch(ctx, "zhboner/realm", minimumTag)
+		}
+	}
+	return release, err
+}
+
 func AutoUpdate(ctx context.Context, control service.Controller) (string, error) {
 	if corepin.Pinned("realm") {
 		return "", nil
@@ -44,7 +80,7 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 		return "", err
 	}
 	client := netdl.New()
-	release, err := client.GitHubRelease(ctx, "zhboner/realm", "")
+	release, err := releaseFor(ctx, client.GitHubRelease, "")
 	if err != nil {
 		return "", err
 	}

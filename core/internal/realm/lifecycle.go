@@ -27,7 +27,12 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 		return "", err
 	}
 	client := netdl.New()
-	release, err := client.GitHubRelease(ctx, "zhboner/realm", tag)
+	_, strict := corepin.Digest(ctx)
+	tag, err = selectTag(tag, corepin.Paths("realm").Tag(), strict)
+	if err != nil {
+		return "", err
+	}
+	release, err := releaseFor(ctx, client.GitHubRelease, tag)
 	if err != nil {
 		return "", err
 	}

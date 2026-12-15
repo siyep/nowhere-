@@ -406,7 +406,7 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 	fs.SetOutput(io.Discard)
 	dns := fs.String("dns-mode", "ipv4_and_ipv6", "DNS address selection")
 	tcp := fs.Int("tcp-timeout", 5, "TCP timeout in seconds")
-	udp := fs.Int("udp-timeout", 30, "UDP timeout in seconds")
+	udp := fs.Int("udp-timeout", realm.UDPTimeout(), "UDP timeout in seconds")
 	keepalive := fs.Int("tcp-keepalive", 15, "TCP keepalive in seconds")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -432,7 +432,7 @@ func (r realmCLI) tune(ctx context.Context, args []string) error {
 			dest  *int
 		}{
 			{"TCP 连接超时 tcp_timeout（秒，默认 5）: ", tcp},
-			{"UDP 会话超时 udp_timeout（秒，默认 30）: ", udp},
+			{"UDP 会话超时 udp_timeout（秒，默认 60，留空保留当前值）: ", udp},
 			{"TCP 保活间隔 tcp_keepalive（秒，默认 15）: ", keepalive},
 		} {
 			answer, err := r.line(entry.label)

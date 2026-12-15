@@ -27,7 +27,7 @@ func Configure(ctx context.Context, control service.Controller, dns string, tcp,
 	base := strings.NewReplacer(
 		`mode = "ipv4_and_ipv6"`, `mode = "`+dns+`"`,
 		"tcp_timeout = 5", "tcp_timeout = "+strconv.Itoa(tcp),
-		"udp_timeout = 30", "udp_timeout = "+strconv.Itoa(udp),
+		"udp_timeout = 60", "udp_timeout = "+strconv.Itoa(udp),
 		"tcp_keepalive = 15", "tcp_keepalive = "+strconv.Itoa(keepalive),
 	).Replace(baseConfig)
 	lease, err := acquireLock(ctx)
@@ -181,7 +181,16 @@ func AdaptIPv6(ctx context.Context, control service.Controller, enabled bool) er
 		next = "::"
 	}
 	var changes []Change
+	paired := map[string]bool{}
 	for _, row := range rows {
+		if strings.Trim(row.Values["RULE_LIP"], "[]") == next {
+			paired[row.Values["RULE_LPORT"]] = true
+		}
+	}
+	for _, row := range rows {
+		if paired[row.Values["RULE_LPORT"]] {
+			continue
+		}
 		address := strings.Trim(row.Values["RULE_LIP"], "[]")
 		if address != next && (address == "::" || address == "0.0.0.0") {
 			changes = append(changes, Change{Action: "edit", ID: row.ID, Fields: map[string]string{"RULE_LIP": next}})

@@ -237,6 +237,10 @@ adam --non-interactive realm add --listen 0.0.0.0:8443 --remote backend.example.
 adam export --format mihomo --raw --override-addr relay.example.org:8443
 ```
 
+New Realm installations and version selections require **v2.9.6+** for the PROXY protocol memory leak fix. Existing pins are retained. New configurations specify `zero_copy = true` and `udp_timeout = 60` seconds. Realm v2.9.6 selects splice automatically for plain Linux TCP and handles WS/TLS/WSS separately. The setting does not force splice. Saved UDP timeouts are preserved. Paired IPv4 and IPv6 listeners sharing a port and protocol use `ipv6_only = true` on the IPv6 endpoint.
+
+Enable `send_proxy` only for a backend configured to accept PROXY protocol, such as an Xray/REALITY inbound with PROXY support enabled. **Keep it off for Snell.** Adam rejects confirmed local Snell targets when adding, editing or importing rules. Check remote and unrecognized targets yourself.
+
 Use a local source IP for `--through`. Enable PROXY v1/v2 only if the backend accepts it. The override replaces the primary endpoint, retaining SNI and separate download settings. **Exports contain credentials.** Keep SSH-collected output private. Raw Mihomo gives YAML list entries, Surge gives proxy lines and singbox gives a JSON array. Only supported node types are included.
 
 ### Server outbound routes

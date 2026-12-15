@@ -234,6 +234,10 @@ adam --non-interactive realm add --listen 0.0.0.0:8443 --remote backend.example.
 adam export --format mihomo --raw --override-addr relay.example.org:8443
 ```
 
+Realm 新安装及新选版本要求 **v2.9.6+**，包含 PROXY protocol 内存泄漏修复。已有版本锁定保留。新配置显式写入 `zero_copy = true` 和 `udp_timeout = 60` 秒，保留已保存的 UDP 超时值。Realm v2.9.6 在 Linux 普通 TCP 上自动使用 splice，WS/TLS/WSS 由核心单独处理，配置不会强制开启 splice。同端口、同协议的 IPv4 和 IPv6 监听并存时，IPv6 端点设置 `ipv6_only = true`。
+
+`send_proxy` 仅用于已启用 PROXY protocol 接收的落地服务，例如已配置接收的 Xray/REALITY 入站。**Snell 必须关闭该选项**。创建、编辑或导入规则时，Adam 会拦截已确认的本机 Snell 目标。远端或无法识别的目标请自行核实。
+
 `--through` 填本机源 IP。仅在后端支持时开启 PROXY v1/v2。导出覆盖主连接地址和端口，保留 SNI 与独立下载入口。**导出含凭证**，通过 SSH 收集的结果须妥善保管。原始格式分别为 Mihomo YAML 列表项、Surge 代理行、singbox JSON 数组，仅包含客户端支持的类型。
 
 ### 服务端出站路由

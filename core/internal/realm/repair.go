@@ -146,7 +146,7 @@ func buildConfig(rules []rule) error {
 	if len(rules) == 0 {
 		text.WriteString("endpoints = []\n\n")
 	}
-	text.WriteString(emptyEndpoints.ReplaceAllString(string(base), ""))
+	text.WriteString(networkDefaults(emptyEndpoints.ReplaceAllString(string(base), "")))
 	preserved := make(map[string]bool)
 	for _, r := range rules {
 		name := "rule-" + r.name + ".toml"
