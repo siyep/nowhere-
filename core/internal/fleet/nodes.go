@@ -210,9 +210,14 @@ func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 		bad := false
 		for _, key := range []string{"state", "capability", "capacity", "swapfile", "zram", "sysctl", "thp", "oom", "earlyoom", "zram_service", "persistent_files", "low_ram_no_swap", "swap_used_high", "zram_zswap_conflict", "swap_priority_order", "xanmod_zram_ready"} {
 			switch v := st.Memory[key]; v {
-			case "drift", "low", "error", "blocked":
+			case "drift", "low", "error", "blocked", "warn":
 				fmt.Fprintf(out, " memory.%s=%s", key, v)
-				bad = bad || v == "error" || (v == "drift" && key != "xanmod_zram_ready")
+				switch key {
+				case "swapfile", "zram", "sysctl", "thp", "oom", "earlyoom", "zram_service", "persistent_files":
+					bad = bad || v == "drift" || v == "error"
+				case "state":
+					bad = bad || v == "error"
+				}
 			}
 		}
 		for _, k := range []string{"nowhere", "xray", "snell", "realm", "caddy", "cloudflared"} {

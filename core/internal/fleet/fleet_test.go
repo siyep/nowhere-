@@ -404,3 +404,15 @@ func TestEgernMissingRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryUpgradeAdvisories(t *testing.T) {
+	for _, key := range []string{"low_ram_no_swap", "swap_used_high", "zram_zswap_conflict", "swap_priority_order", "xanmod_zram_ready", "sysctl"} {
+		var out bytes.Buffer
+		e := sample().Run(&out, func(Node, []byte, ...string) ([]byte, error) {
+			return []byte(fmt.Sprintf(`{"schema_version":1,"services":{},"memory":{%q:"drift"}}`, key)), nil
+		}, "upgrade", false)
+		if (e != nil) != (key == "sysctl") || !strings.Contains(out.String(), "memory."+key+"=drift") {
+			t.Fatal(key, e, out.String())
+		}
+	}
+}
