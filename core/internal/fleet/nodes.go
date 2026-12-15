@@ -195,7 +195,8 @@ func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 			return e
 		}
 		var st struct {
-			Schema   int `json:"schema_version"`
+			Schema   int               `json:"schema_version"`
+			Memory   map[string]string `json:"memory"`
 			Services map[string]service
 			Issues   int `json:"perm_issue_count"`
 			Certs    []struct {
@@ -207,6 +208,13 @@ func (ns Nodes) Run(out io.Writer, r Remote, action string, canary bool) error {
 		}
 		fmt.Fprintf(out, "%s permissions=%d", n.Name, st.Issues)
 		bad := false
+		for _, key := range []string{"state", "capability", "capacity", "swapfile", "zram", "sysctl", "thp", "oom", "earlyoom", "zram_service", "persistent_files", "low_ram_no_swap", "swap_used_high", "zram_zswap_conflict", "swap_priority_order", "xanmod_zram_ready"} {
+			switch v := st.Memory[key]; v {
+			case "drift", "low", "error", "blocked":
+				fmt.Fprintf(out, " memory.%s=%s", key, v)
+				bad = bad || v == "error" || (v == "drift" && key != "xanmod_zram_ready")
+			}
+		}
 		for _, k := range []string{"nowhere", "xray", "snell", "realm", "caddy", "cloudflared"} {
 			s := st.Services[k]
 			if before.Services[k].State == "active" && s.State != "active" {

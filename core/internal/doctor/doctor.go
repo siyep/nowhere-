@@ -188,6 +188,8 @@ func Collect(opts Options) Report {
 	if prefix == "" {
 		if m, e := tuning.HostMemory().Status(); e == nil {
 			report.Memory = m.Checks
+		} else {
+			report.Memory = map[string]string{"state": "error"}
 		}
 	}
 	if opts.InspectListeners {
@@ -267,6 +269,10 @@ func permissionIssues(rooted func(string) string, initBackend string) []string {
 		{0o027, groupReadable},
 	}
 	issues := make([]string, 0)
+	path := rooted("/var/lib/adam/memory-state.json")
+	if st, e := os.Lstat(path); e == nil && (!st.Mode().IsRegular() || st.Mode().Perm() != 0600 || !permOK(path, 077, true)) {
+		issues = append(issues, path)
+	}
 	for _, scope := range scopes {
 		for _, path := range scope.paths {
 			paths := []string{rooted(path)}

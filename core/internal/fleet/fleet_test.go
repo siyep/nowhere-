@@ -57,7 +57,7 @@ func TestRedactAndExport(t *testing.T) {
 	ns := sample()
 	r := func(n Node, b []byte, a ...string) ([]byte, error) {
 		if a[0] == "status" {
-			return []byte(`{"schema_version":1,"services":{"xray":{"installed":true,"state":"secret"}},"password":"secret"}`), nil
+			return []byte(`{"schema_version":1,"services":{"xray":{"installed":true,"state":"secret"}},"password":"secret","memory":{"oom":"drift","zram":"secret","secret":"low"}}`), nil
 		}
 		switch a[2] {
 		case "surge":
@@ -69,7 +69,7 @@ func TestRedactAndExport(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if e := ns.Run(&out, r, "status", false); e != nil || strings.Contains(out.String(), "secret") {
+	if e := ns.Run(&out, r, "status", false); e != nil || !strings.Contains(out.String(), "memory.oom=drift") || strings.Contains(out.String(), "secret") {
 		t.Fatal(e, out.String())
 	}
 	dir := t.TempDir() + "/new"
