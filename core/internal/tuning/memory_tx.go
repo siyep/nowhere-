@@ -30,7 +30,7 @@ func (m Memory) Change(ctx context.Context, action string, o MemoryOptions, dry 
 // Shrinks truncate in place. Expansion keeps the old inode until commit.
 func swapSpaceNeeded(next, old int) int {
 	if next < old {
-		return next - old
+		return 0
 	}
 	return next
 }
@@ -248,7 +248,8 @@ func (m Memory) checks(s *memoryState, r MemoryReport, swaps map[string]swapEntr
 	}
 	if s.Plan.Swap > 0 {
 		ino, e := m.inode(swapPath)
-		checks["swapfile"] = result(e == nil && ino == s.Inode && swaps[swapPath].Priority == 10 && strings.Contains(m.read("/etc/fstab"), swapLine))
+		st, err := os.Lstat(m.path(swapPath))
+		checks["swapfile"] = result(err == nil && st.Mode() == 0600 && e == nil && ino == s.Inode && swaps[swapPath].Priority == 10 && strings.Contains(m.read("/etc/fstab"), swapLine))
 	}
 	if s.Plan.Zram > 0 {
 		checks["zram"] = result(m.ownsZram(s.Plan) && swaps[zdev].Priority == 100 && m.read(zswap) != "Y" && m.read(zswap) != "1")
@@ -322,38 +323,40 @@ func (m Memory) checks(s *memoryState, r MemoryReport, swaps map[string]swapEntr
 }
 
 // RemoveForUninstall runs after confirmation under the caller's maintenance lock.
-// If the state is missing, remove only recognizable Adam-owned unit files.
+// Cleanup errors are warnings to the caller. Even if swapoff is unsafe,
+// detach both boot units before adam-core disappears.
 func (m Memory) RemoveForUninstall(ctx context.Context) error {
+	var warning error
 	if m.exists(memState) {
-		if _, e := m.changeLocked(ctx, "remove", MemoryOptions{}, false); e != nil {
-			return e
-		}
+		_, warning = m.changeLocked(ctx, "remove", MemoryOptions{Force: true}, false)
 	}
 	changed := false
+	systemd := m.exists("/run/systemd/system")
 	for _, name := range []string{zunit, earlyUnit} {
 		path := unitDir + name
-		if !m.exists(path) {
+		link := unitDir + "multi-user.target.wants/" + name
+		if !m.exists(path) && !m.exists(link) {
 			continue
 		}
-		body := m.read(path)
-		if name == zunit && !strings.Contains(body, "adam-core tune memory _zram-up") || name == earlyUnit && !strings.Contains(body, "Description=Adam optional low memory guard") {
-			continue
-		}
-		if m.exists("/run/systemd/system") {
-			if _, e := m.ops.Run(ctx, "systemctl", "disable", "--now", name); e != nil {
-				return e
+		if systemd {
+			// Avoid invoking the zram ExecStop hook again after unsafe swapoff.
+			args := []string{"disable"}
+			if name != zunit || warning == nil {
+				args = append(args, "--now")
 			}
+			_, e := m.ops.Run(ctx, "systemctl", append(args, name)...)
+			warning = errors.Join(warning, e)
 		}
-		for _, p := range []string{unitDir + "multi-user.target.wants/" + name, path} {
+		for _, p := range []string{link, path} {
 			if e := os.Remove(m.path(p)); e != nil && !os.IsNotExist(e) {
-				return e
+				warning = errors.Join(warning, e)
 			}
 		}
 		changed = true
 	}
-	if changed && m.exists("/run/systemd/system") {
+	if changed && systemd {
 		_, e := m.ops.Run(ctx, "systemctl", "daemon-reload")
-		return e
+		warning = errors.Join(warning, e)
 	}
-	return nil
+	return warning
 }

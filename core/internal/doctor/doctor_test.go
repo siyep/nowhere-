@@ -47,3 +47,37 @@ func TestServiceEnvPermissionsByInitSystem(t *testing.T) {
 		t.Fatalf("systemd should flag 0640 on .service.env, got issues: %v", repSystemd.PermIssues)
 	}
 }
+
+func TestMemoryPermissions(t *testing.T) {
+	root := t.TempDir()
+	rooted := func(p string) string { return filepath.Join(root, p) }
+	dir := rooted("/var/lib/adam/memory-backups")
+	file := rooted("/swapfile.adam")
+	if e := os.MkdirAll(dir, 0755); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(file, nil, 0644); e != nil {
+		t.Fatal(e)
+	}
+	for p, mode := range map[string]os.FileMode{dir: 0755, file: 0644} {
+		if e := os.Chmod(p, mode); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if issues := permissionIssues(rooted, "systemd"); len(issues) != 2 {
+		t.Fatal(issues)
+	}
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Chmod(file, 0600); e != nil {
+		t.Fatal(e)
+	}
+	want := 2
+	if os.Geteuid() == 0 {
+		want = 0
+	}
+	if issues := permissionIssues(rooted, "systemd"); len(issues) != want {
+		t.Fatal(issues)
+	}
+}

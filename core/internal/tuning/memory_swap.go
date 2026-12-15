@@ -196,7 +196,7 @@ func (t *memTx) disk(size int, fs string, replace bool) error {
 			if e != nil {
 				return e
 			}
-			if free < max(256, int64(swapSpaceNeeded(size, s.Plan.Swap))+256+512) {
+			if free < int64(swapSpaceNeeded(size, s.Plan.Swap))+256+512 {
 				return errors.New("insufficient space for safe resize")
 			}
 			const bridge = swapPath + ".bridge"
@@ -227,7 +227,10 @@ func (t *memTx) disk(size int, fs string, replace bool) error {
 			if e := t.formatSwap(path, 10, size); e != nil {
 				return e
 			}
-			return t.off(swapPath + ".bridge")
+			if e := t.off(swapPath + ".bridge"); e != nil {
+				return e
+			}
+			return t.fstab(true, replace)
 		}
 		dest := oldSwap
 		if s.Inode != 0 {

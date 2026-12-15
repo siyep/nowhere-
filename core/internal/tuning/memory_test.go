@@ -483,7 +483,7 @@ func TestMemoryRollbackAndForce(t *testing.T) {
 	if _, e := f.m.Change(ctx, "apply", o, false); e != nil || f.m.exists(swapPath+".bridge") || f.m.exists(swapPath+".rollback") {
 		t.Fatal(e)
 	}
-	f.free = 400
+	f.free = 512
 	o.SwapMB = 512
 	if _, e := f.m.Change(ctx, "resize", o, false); e != nil || strings.Contains(strings.Join(f.log, " "), "bridge") {
 		t.Fatal(e, f.log)
@@ -496,5 +496,89 @@ func TestMemoryRollbackAndForce(t *testing.T) {
 	o.Force = true
 	if _, e := f.m.Change(ctx, "remove", o, false); e != nil || f.m.exists(sysDrop) {
 		t.Fatal(e, f.log)
+	}
+}
+
+func TestMemoryShrinkReserve(t *testing.T) {
+	for _, bridge := range []bool{false, true} {
+		f := memoryFixture(t)
+		o := recommended()
+		if _, e := f.m.Change(t.Context(), "apply", o, false); e != nil {
+			t.Fatal(e)
+		}
+		f.free = 511
+		if bridge {
+			f.free = 767
+			v := f.swaps[swapPath]
+			v.Used = 1
+			f.swaps[swapPath] = v
+			f.refresh()
+		}
+		o.SwapMB = 512
+		f.log = nil
+		for _, dry := range []bool{true, false} {
+			if _, e := f.m.Change(t.Context(), "resize", o, dry); e == nil || len(f.log) > 0 {
+				t.Fatal(bridge, dry, e, f.log)
+			}
+		}
+		f.free++
+		f.put("/etc/fstab", "# lost swap entry\n")
+		if _, e := f.m.Change(t.Context(), "resize", o, false); e != nil || !strings.Contains(f.m.read("/etc/fstab"), swapLine) {
+			t.Fatal(bridge, e)
+		}
+	}
+}
+
+func TestMemoryUninstallCleanup(t *testing.T) {
+	for _, scenario := range []string{"edited", "corrupt", "unsafe"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := memoryFixture(t)
+			f.put("/usr/bin/earlyoom", "fixture")
+			f.put(unitDir+"snell-port@.service", "fixture")
+			o := recommended()
+			o.Early = true
+			if _, e := f.m.Change(t.Context(), "apply", o, false); e != nil {
+				t.Fatal(e)
+			}
+			template := unitDir + "snell-port@.service.d/99-adam-memory.conf"
+			if !strings.Contains(f.m.read(template), "OOMScoreAdjust=-500") || oomDrop("snell-port@1234") != template {
+				t.Fatal("missing template protection")
+			}
+			switch scenario {
+			case "edited":
+				f.put(sysDrop, "edited by user")
+			case "corrupt":
+				f.put(memState, "invalid")
+			case "unsafe":
+				v := f.swaps[swapPath]
+				v.Used = 360000
+				f.swaps[swapPath] = v
+				f.refresh()
+			}
+			e := f.m.RemoveForUninstall(t.Context())
+			if f.enabled[zunit] || f.enabled[earlyUnit] || f.m.exists(unitDir+zunit) || f.m.exists(unitDir+earlyUnit) {
+				t.Fatal(e, f.log)
+			}
+			if scenario == "edited" {
+				if e != nil || f.m.exists(sysDrop) || f.m.exists(memState) || f.m.exists(template) {
+					t.Fatal(e, f.log)
+				}
+			} else if e == nil || !f.m.exists(swapPath) || f.swaps[swapPath].Priority != 10 {
+				t.Fatal("need warning, keep active file", e)
+			}
+		})
+	}
+}
+
+func TestMemorySwapPermissions(t *testing.T) {
+	f := memoryFixture(t)
+	if _, e := f.m.Change(t.Context(), "apply", recommended(), false); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Chmod(f.m.path(swapPath), 0644); e != nil {
+		t.Fatal(e)
+	}
+	if r, e := f.m.Status(); e != nil || r.Checks["swapfile"] != "drift" {
+		t.Fatal(r, e)
 	}
 }

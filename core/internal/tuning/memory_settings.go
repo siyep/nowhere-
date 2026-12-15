@@ -190,6 +190,9 @@ var oomUnits = map[string]int{"ssh": -900, "sshd": -900, "adam-xray": -500, "xra
 
 func (t *memTx) oom(next map[string]string) error {
 	units := maps.Clone(oomUnits)
+	if t.exists(unitDir + "snell-port@.service") {
+		next[oomDrop("snell-port@")] = "[Service]\nOOMScoreAdjust=-500\n"
+	}
 	// Socket activation spawns the service. Socket units themselves have no
 	// MainPID and do not support [Service] OOMScoreAdjust.
 	if out, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=Triggers", "--value", "ssh.socket"); e == nil {
@@ -224,7 +227,7 @@ func (t *memTx) oom(next map[string]string) error {
 			}
 			t.state.UnitScores[unit] = before
 		}
-		next[unitDir+unit+".service.d/99-adam-memory.conf"] = fmt.Sprintf("[Service]\nOOMScoreAdjust=%d\n", score)
+		next[oomDrop(unit)] = fmt.Sprintf("[Service]\nOOMScoreAdjust=%d\n", score)
 		pid, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
 		if e != nil || number(pid) <= 1 {
 			continue
@@ -325,7 +328,17 @@ func validSnellInstance(name string) bool {
 	n, e := strconv.ParseUint(strings.TrimSuffix(strings.TrimPrefix(name, "snell-port@"), ".service"), 10, 16)
 	return e == nil && n > 0
 }
+func oomDrop(unit string) string {
+	if validSnellInstance(unit + ".service") {
+		unit = "snell-port@"
+	}
+	return unitDir + unit + ".service.d/99-adam-memory.conf"
+}
 func (s *memoryState) targetScore(unit string) string {
-	_, v, _ := strings.Cut(s.Files[unitDir+unit+".service.d/99-adam-memory.conf"], "OOMScoreAdjust=")
+	body := s.Files[unitDir+unit+".service.d/99-adam-memory.conf"]
+	if body == "" {
+		body = s.Files[oomDrop(unit)]
+	}
+	_, v, _ := strings.Cut(body, "OOMScoreAdjust=")
 	return strings.TrimSpace(v)
 }

@@ -269,9 +269,16 @@ func permissionIssues(rooted func(string) string, initBackend string) []string {
 		{0o027, groupReadable},
 	}
 	issues := make([]string, 0)
-	path := rooted("/var/lib/adam/memory-state.json")
-	if st, e := os.Lstat(path); e == nil && (!st.Mode().IsRegular() || st.Mode().Perm() != 0600 || !permOK(path, 077, true)) {
-		issues = append(issues, path)
+	for _, item := range []struct {
+		path string
+		mode os.FileMode
+	}{
+		{"/var/lib/adam/memory-state.json", 0600}, {"/swapfile.adam", 0600}, {"/var/lib/adam/memory-backups", os.ModeDir | 0700},
+	} {
+		path := rooted(item.path)
+		if st, e := os.Lstat(path); e == nil && (st.Mode() != item.mode || st.Sys().(*syscall.Stat_t).Uid != 0) {
+			issues = append(issues, path)
+		}
 	}
 	for _, scope := range scopes {
 		for _, path := range scope.paths {

@@ -3385,3 +3385,4 @@ zram 百分比（0 关闭，1–100）	zram percentage (0 disables, 1–100)
 确认更改交换空间和内存设置？请先保存工作。	Change swap and memory settings? Save your work first.
 容器中禁止修改交换空间和内核参数。	Swap and kernel changes are blocked inside containers.
 zram 不可用或已被占用，推荐方案改用磁盘交换空间。	zram is unavailable or in use. The recommended plan will use disk swap.
+内存优化未完全清理。请用 swapon --show 检查活动交换设备，核对 /etc/fstab 和 /var/lib/adam/memory-state.json，确认内存充足后再手动清理。	Memory cleanup incomplete. Check active swaps with swapon --show, review /etc/fstab and /var/lib/adam/memory-state.json, and ensure enough RAM is available before manual cleanup.
