@@ -32,7 +32,7 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	if err != nil {
 		return "", err
 	}
-	release, err := releaseFor(ctx, client, tag)
+	release, err := releaseFor(ctx, client.GitHubRelease, tag)
 	if err != nil {
 		return "", err
 	}

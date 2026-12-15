@@ -63,3 +63,21 @@ func TestRealmFloorAndPins(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseForOldLatest(t *testing.T) {
+	var tags []string
+	fetch := func(_ context.Context, repo, tag string) (netdl.Release, error) {
+		if repo != "zhboner/realm" {
+			t.Fatal(repo)
+		}
+		tags = append(tags, tag)
+		if tag == "" {
+			tag = "v2.9.5"
+		}
+		return netdl.Release{Tag: tag}, nil
+	}
+	got, err := releaseFor(context.Background(), fetch, "")
+	if err != nil || got.Tag != minimumTag || len(tags) != 2 || tags[0] != "" || tags[1] != minimumTag {
+		t.Fatalf("release %q, requests %q, error %v", got.Tag, tags, err)
+	}
+}

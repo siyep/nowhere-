@@ -44,13 +44,13 @@ func selectTag(tag, pin string, strict bool) (string, error) {
 	return tag, nil
 }
 
-func releaseFor(ctx context.Context, client *netdl.Client, tag string) (netdl.Release, error) {
-	release, err := client.GitHubRelease(ctx, "zhboner/realm", tag)
+func releaseFor(ctx context.Context, fetch func(context.Context, string, string) (netdl.Release, error), tag string) (netdl.Release, error) {
+	release, err := fetch(ctx, "zhboner/realm", tag)
 	if err == nil && tag == "" {
 		v, e := netdl.ParseVersion(release.Tag)
 		floor, _ := netdl.ParseVersion(minimumTag)
 		if e == nil && v.Compare(floor) < 0 {
-			return client.GitHubRelease(ctx, "zhboner/realm", minimumTag)
+			return fetch(ctx, "zhboner/realm", minimumTag)
 		}
 	}
 	return release, err
@@ -80,7 +80,7 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 		return "", err
 	}
 	client := netdl.New()
-	release, err := releaseFor(ctx, client, "")
+	release, err := releaseFor(ctx, client.GitHubRelease, "")
 	if err != nil {
 		return "", err
 	}
