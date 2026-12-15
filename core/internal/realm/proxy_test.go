@@ -66,13 +66,15 @@ func TestDualStack(t *testing.T) {
 }
 
 func TestSnellTargets(t *testing.T) {
-	targets := snellTargets{[]netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:8000"), netip.MustParseAddrPort("[::1]:8001")}, map[netip.Addr]bool{netip.MustParseAddr("192.0.2.6"): true}}
+	targets := snellTargets{[]netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:8000"), netip.MustParseAddrPort("[::1]:8001"), netip.MustParseAddrPort("[::]:8002")}, map[netip.Addr]bool{netip.MustParseAddr("192.0.2.6"): true}}
 	for _, tc := range []struct {
 		host string
 		p    int
 		want bool
 	}{
 		{"localhost", 8000, true}, {"127.0.0.1", 8000, true}, {"::ffff:127.0.0.1", 8000, true}, {"[::1]", 8001, true}, {"192.0.2.6", 8000, true},
+		{"127.0.0.1", 8002, true}, {"192.0.2.6", 8002, true}, {"[::1]", 8002, true}, {"localhost", 8002, true},
+		{"192.0.2.7", 8002, false}, {"unknown.example", 8002, false},
 		{"192.0.2.7", 8000, false}, {"unknown.example", 8000, false}, {"127.0.0.1", 8001, false}, {"::1", 8000, false}, {"127.0.0.1", 8443, false},
 	} {
 		if targets.endpoint(tc.host, tc.p) != tc.want {

@@ -50,7 +50,8 @@ func (t *snellTargets) endpoint(host string, p int) bool {
 	}
 	for _, b := range t.bindings {
 		ip := b.Addr().Unmap()
-		if int(b.Port()) == p && (ip == dst || ip.IsUnspecified() && ip.Is4() == dst.Is4()) {
+		// Linux [::] can also accept IPv4 when bindv6only is off.
+		if int(b.Port()) == p && (ip == dst || ip.IsUnspecified() && (ip.Is6() || dst.Is4())) {
 			return true
 		}
 	}
