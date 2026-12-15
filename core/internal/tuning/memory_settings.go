@@ -120,6 +120,15 @@ func (t *memTx) files(next map[string]string) error {
 }
 func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
 	var sys, thp strings.Builder
+	for _, key := range []string{"dirty_bytes", "dirty_background_bytes"} {
+		path := "/proc/sys/vm/" + key
+		if v := t.read(path); number(v) > 0 {
+			if _, ok := t.state.Original[path]; !ok {
+				t.state.Original[path] = v
+			}
+			t.deferUndo(func() error { return t.write(path, v) })
+		}
+	}
 	for k, v := range memValues(r.RAM, r.Plan) {
 		if e := t.setValue("/proc/sys/vm/"+k, v); e != nil {
 			return e
@@ -153,6 +162,13 @@ func (t *memTx) oom(next map[string]string) error {
 		if e != nil || out != "loaded" {
 			continue
 		}
+		if _, ok := t.state.UnitScores[unit]; !ok {
+			before, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=OOMScoreAdjust", "--value", unit+".service")
+			if _, err := strconv.Atoi(before); e != nil || err != nil {
+				continue
+			}
+			t.state.UnitScores[unit] = before
+		}
 		next[unitDir+unit+".service.d/99-adam-memory.conf"] = fmt.Sprintf("[Service]\nOOMScoreAdjust=%d\n", score)
 		pid, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
 		if e != nil || number(pid) <= 1 {
@@ -167,7 +183,7 @@ func (t *memTx) oom(next map[string]string) error {
 		if old == "" {
 			continue
 		}
-		if _, saved := t.state.Scores[key]; !saved {
+		if _, saved := t.state.Scores[key]; !saved && old != strconv.Itoa(score) {
 			t.state.Scores[key] = old
 		}
 		if old == strconv.Itoa(score) {
@@ -194,6 +210,18 @@ func (m Memory) processKey(pid string) string {
 	return pid + ":" + fields[19] + ":" + m.read("/proc/sys/kernel/random/boot_id")
 }
 func (t *memTx) restoreScores() error {
+	// A service may have acquired a new MainPID since apply. Only undo
+	// inherited scores still matching our drop-in, never reuse an old PID alone.
+	for unit, score := range t.state.UnitScores {
+		pid, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
+		if e != nil || number(pid) <= 1 || t.read("/proc/"+pid+"/oom_score_adj") != strconv.Itoa(oomUnits[unit]) {
+			continue
+		}
+		key := t.processKey(pid)
+		if _, known := t.state.Scores[key]; !known && key != "" {
+			t.state.Scores[key] = score
+		}
+	}
 	for key, v := range t.state.Scores {
 		pid, _, _ := strings.Cut(key, ":")
 		if t.processKey(pid) != key {

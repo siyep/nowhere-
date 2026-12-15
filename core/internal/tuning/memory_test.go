@@ -51,6 +51,9 @@ func (f *memFake) Run(_ context.Context, cmd string, args ...string) (string, er
 			if last != "ssh.service" {
 				return "not-found", nil
 			}
+			if args[1] == "--property=OOMScoreAdjust" {
+				return "0", nil
+			}
 			if args[1] == "--property=MainPID" {
 				return "123", nil
 			}
@@ -286,5 +289,56 @@ func TestMemoryAllocation(t *testing.T) {
 	}
 	if selectAlgorithm("[lzo-rle] lz4", "auto") != "lz4" || selectAlgorithm("[lzo-rle]", "auto") != "lzo-rle" || selectAlgorithm("[lzo]", "auto") != "" {
 		t.Fatal("algorithm fallback")
+	}
+}
+
+func TestMemoryNonSystemdAndBackupRotation(t *testing.T) {
+	f := memoryFixture(t)
+	if e := os.RemoveAll(f.m.path("/run/systemd")); e != nil {
+		t.Fatal(e)
+	}
+	f.put("/etc/fstab", "# no final newline")
+	for range 3 {
+		r, e := f.m.Change(context.Background(), "apply", recommended(), false)
+		if e != nil || r.Current.Zram != 0 || r.Current.Swappiness != 10 || f.m.exists(unitDir+zunit) || f.m.read("/proc/123/oom_score_adj") != "-100" {
+			t.Fatal(e, r)
+		}
+		if _, e = f.m.Change(context.Background(), "remove", recommended(), false); e != nil {
+			t.Fatal(e)
+		}
+		b, e := os.ReadFile(f.m.path("/etc/fstab"))
+		if e != nil || string(b) != "# no final newline" {
+			t.Fatal(e, string(b))
+		}
+	}
+	backups, _ := filepath.Glob(f.m.path("/var/lib/adam/memory-backups/fstab-*"))
+	if len(backups) != 5 {
+		t.Fatal(backups)
+	}
+}
+func TestMemoryUnitAndEarlyoom(t *testing.T) {
+	f := memoryFixture(t)
+	ctx := context.Background()
+	o := recommended()
+	o.Early = true
+	if _, e := f.m.Change(ctx, "apply", o, false); e == nil {
+		t.Fatal("earlyoom absent")
+	}
+	f.put("/usr/bin/earlyoom", "fixture")
+	if _, e := f.m.Change(ctx, "apply", o, false); e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(f.m.read(unitDir+earlyUnit), "--avoid") || !f.enabled[earlyUnit] {
+		t.Fatal(f.log)
+	}
+	if e := f.m.ZramUnit(ctx, false); e != nil || f.m.read(zswap) != "Y" {
+		t.Fatal(e)
+	}
+	if e := f.m.ZramUnit(ctx, true); e != nil || f.m.read(zswap) != "N" || f.swaps[zdev].Priority != 100 {
+		t.Fatal(e)
+	}
+	f.put("/proc/sys/kernel/random/boot_id", "new-boot")
+	if _, e := f.m.Change(ctx, "remove", o, false); e != nil || f.m.read("/proc/123/oom_score_adj") != "0" {
+		t.Fatal(e, f.log)
 	}
 }

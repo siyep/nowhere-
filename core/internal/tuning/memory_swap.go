@@ -299,12 +299,19 @@ func (t *memTx) fstab(enable, replace bool) error {
 	}
 	if enable && !found {
 		if len(old) > 0 && old[len(old)-1] != '\n' {
+			t.state.JoinedLine = true
 			out.WriteByte('\n')
 		}
 		out.WriteString(swapLine + "\n")
 	}
 	if !found && !enable && t.state.PreviousLine != "" {
 		return errors.New("managed fstab entry missing")
+	}
+	if !enable && found && t.state.JoinedLine && strings.HasSuffix(string(old), swapLine+"\n") {
+		raw := strings.TrimSuffix(out.String(), "\n")
+		out.Reset()
+		out.WriteString(raw)
+		t.state.JoinedLine = false
 	}
 	if out.String() == string(old) {
 		return nil
@@ -332,6 +339,9 @@ func (t *memTx) fstab(enable, replace bool) error {
 	}
 	if e = os.Chmod(f.Name(), st.Mode().Perm()); e != nil {
 		return e
+	}
+	if now, err := os.ReadFile(path); err != nil || string(now) != string(old) {
+		return errors.New("fstab changed during verification")
 	}
 	if e = os.Rename(f.Name(), path); e != nil {
 		return e

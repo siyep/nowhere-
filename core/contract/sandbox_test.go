@@ -101,10 +101,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(panel, "1) Recommended", "1) 一键推荐")
 	expect(panel, "4) Remove memory optimization", "4) 卸载内存优化")
 	f.require(utf8.ValidString(panel.stdout) && !strings.Contains(panel.stdout, "�"), "invalid memory menu text")
-	status := f.command(adam, "tune", "memory", "status", "--json")
-	f.success(status)
-	f.require(strings.Contains(status.stdout, `"schema_version":1`) && strings.Contains(status.stdout, `"checks":`), "missing memory schema")
-	if strings.Contains(status.stdout, `"cap_sys_admin":false`) {
+	memoryStatus := f.command(adam, "tune", "memory", "status", "--json")
+	f.success(memoryStatus)
+	f.require(strings.Contains(memoryStatus.stdout, `"schema_version":1`) && strings.Contains(memoryStatus.stdout, `"checks":`), "missing memory schema")
+	if strings.Contains(memoryStatus.stdout, `"cap_sys_admin":false`) {
 		dry := f.command(adam, "tune", "memory", "apply", "--dry-run", "--json")
 		f.reject(dry, "unprivileged swap must be blocked")
 		f.require(strings.Contains(dry.stderr, "CAP_SYS_ADMIN"), "missing capability warning")

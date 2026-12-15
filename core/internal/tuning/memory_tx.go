@@ -56,6 +56,15 @@ func (m Memory) Change(ctx context.Context, action string, o MemoryOptions, dry 
 	if !r.Systemd && (s.Plan.Zram > 0 || s.Plan.Early) {
 		return r, errors.New("systemd is required to manage previously enabled units")
 	}
+	if r.Plan.Swap != 0 && r.Plan.Swap != s.Plan.Swap {
+		reserve := int64(512)
+		if _, active := m.swaps()[swapPath]; active {
+			reserve += 256
+		}
+		if int64(r.Plan.Swap)+reserve > r.DiskFree {
+			return r, errors.New("insufficient space for safe swap resize")
+		}
+	}
 	if dry {
 		return r, nil
 	}
@@ -99,8 +108,14 @@ func (t *memTx) apply(r *MemoryReport, fs string, replace, remove bool) error {
 		}
 	}
 	if remove {
-		if e := t.restoreScores(); e != nil {
-			return e
+		// Restoring a ratio clears its companion byte limit, restore bytes last.
+		for path := range s.Original {
+			if strings.HasSuffix(path, "_bytes") {
+				continue
+			}
+			if e := t.restoreValue(path); e != nil {
+				return e
+			}
 		}
 		for path := range s.Original {
 			if e := t.restoreValue(path); e != nil {
@@ -138,6 +153,11 @@ func (t *memTx) apply(r *MemoryReport, fs string, replace, remove bool) error {
 	}
 	if r.Systemd && changed {
 		if e := t.run("systemctl", "daemon-reload"); e != nil {
+			return e
+		}
+	}
+	if remove && r.Systemd {
+		if e := t.restoreScores(); e != nil {
 			return e
 		}
 	}

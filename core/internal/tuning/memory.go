@@ -168,6 +168,8 @@ type memoryState struct {
 	Files            map[string]string
 	Original         map[string]string
 	Scores           map[string]string
+	UnitScores       map[string]string
+	JoinedLine       bool
 	Inode            uint64
 	Previous         bool
 	PreviousActive   bool
@@ -177,7 +179,7 @@ type memoryState struct {
 }
 
 func (m Memory) load() (*memoryState, error) {
-	s := &memoryState{Files: map[string]string{}, Original: map[string]string{}, Scores: map[string]string{}}
+	s := &memoryState{Files: map[string]string{}, Original: map[string]string{}, Scores: map[string]string{}, UnitScores: map[string]string{}}
 	b, e := os.ReadFile(m.path(memState))
 	if os.IsNotExist(e) {
 		return s, nil
@@ -185,7 +187,11 @@ func (m Memory) load() (*memoryState, error) {
 	if e != nil {
 		return nil, e
 	}
-	if json.Unmarshal(b, s) != nil || s.Files == nil || s.Original == nil || s.Scores == nil {
+	st, err := os.Lstat(m.path(memState))
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("unsafe memory state permissions")
+	}
+	if json.Unmarshal(b, s) != nil || s.UnitScores == nil || !slices.Contains([]string{"", "zstd", "lz4", "lzo-rle"}, s.Plan.Algorithm) || s.Files == nil || s.Original == nil || s.Scores == nil {
 		return nil, errors.New("invalid Adam memory state")
 	}
 	return s, nil
@@ -264,7 +270,8 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 	}
 	if o.ZramPct > 0 && o.Preset != "disk" && r.Systemd {
 		p.Zram = min(2048, max(256, r.RAM*o.ZramPct/100))
-		if r.Pending && p.Zram != s.Plan.Zram {
+		if r.Pending {
+			p.Algorithm = s.Plan.Algorithm
 			p.Zram = s.Plan.Zram
 		}
 	}
