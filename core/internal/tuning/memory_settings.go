@@ -1,0 +1,236 @@
+package tuning
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/siyep/nowhere-/core/internal/config"
+)
+
+const (
+	sysDrop   = "/etc/sysctl.d/99-adam-memory.conf"
+	thpDrop   = "/etc/tmpfiles.d/adam-memory.conf"
+	thpDir    = "/sys/kernel/mm/transparent_hugepage/"
+	earlyUnit = "adam-earlyoom.service"
+)
+
+func memValues(ram int, p MemoryPlan) map[string]string {
+	cluster, water := 1, 20
+	if p.Zram > 0 {
+		cluster = 0
+	}
+	if ram >= 1024 {
+		water = 50
+	}
+	return map[string]string{
+		"swappiness": strconv.Itoa(p.Swappiness), "page-cluster": strconv.Itoa(cluster),
+		"vfs_cache_pressure": "50", "dirty_background_ratio": "5", "dirty_ratio": "15",
+		"min_free_kbytes":        strconv.Itoa(min(65536, max(16384, ram*1024/50))),
+		"watermark_scale_factor": strconv.Itoa(water),
+	}
+}
+func currentValue(raw string) string {
+	for _, v := range strings.Fields(raw) {
+		if strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
+			return strings.Trim(v, "[]")
+		}
+	}
+	return raw
+}
+func (t *memTx) setValue(path, value string) error {
+	old := currentValue(t.read(path))
+	if old == "" {
+		return fmt.Errorf("missing kernel value %s", path)
+	}
+	if path == zswap && old == "0" {
+		old = "N"
+	}
+	if _, ok := t.state.Original[path]; !ok {
+		t.state.Original[path] = old
+	}
+	if old == value {
+		return nil
+	}
+	if e := t.write(path, value); e != nil {
+		return e
+	}
+	t.deferUndo(func() error { return t.write(path, old) })
+	return nil
+}
+func (t *memTx) restoreValue(path string) error {
+	if v, ok := t.state.Original[path]; ok {
+		if t.exists(path) {
+			if e := t.setValue(path, v); e != nil {
+				return e
+			}
+		}
+		delete(t.state.Original, path)
+	}
+	return nil
+}
+func (t *memTx) files(next map[string]string) error {
+	for p, content := range t.state.Files {
+		b, e := os.ReadFile(t.path(p))
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil || string(b) != content {
+			return fmt.Errorf("managed file changed: %s", p)
+		}
+		if _, keep := next[p]; !keep {
+			if e = os.Remove(t.path(p)); e != nil {
+				return e
+			}
+			t.deferUndo(func() error { return config.WriteAtomic(t.path(p), b, 0644) })
+		}
+	}
+	for p, content := range next {
+		path := t.path(p)
+		prior, managed := t.state.Files[p]
+		exists := t.exists(p)
+		if exists {
+			st, e := os.Lstat(path)
+			if !managed || e != nil || !st.Mode().IsRegular() {
+				return fmt.Errorf("refusing to overwrite %s", p)
+			}
+			if prior == content {
+				continue
+			}
+		}
+		if e := os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+			return e
+		}
+		if e := config.WriteAtomic(path, []byte(content), 0644); e != nil {
+			return e
+		}
+		t.deferUndo(func() error {
+			if exists {
+				return config.WriteAtomic(path, []byte(prior), 0644)
+			}
+			return os.Remove(path)
+		})
+	}
+	t.state.Files = next
+	return nil
+}
+func (t *memTx) kernel(r MemoryReport, next map[string]string) error {
+	var sys, thp strings.Builder
+	for k, v := range memValues(r.RAM, r.Plan) {
+		if e := t.setValue("/proc/sys/vm/"+k, v); e != nil {
+			return e
+		}
+		fmt.Fprintf(&sys, "vm.%s = %s\n", k, v)
+	}
+	for _, item := range []struct{ k, v string }{{"enabled", "madvise"}, {"defrag", "defer+madvise"}} {
+		path := thpDir + item.k
+		if !t.exists(path) {
+			continue
+		}
+		if e := t.setValue(path, item.v); e != nil {
+			return e
+		}
+		fmt.Fprintf(&thp, "w %s - - - - %s\n", path, item.v)
+	}
+	lines := strings.Split(strings.TrimSpace(sys.String()), "\n")
+	slices.Sort(lines)
+	next[sysDrop] = strings.Join(lines, "\n") + "\n"
+	if thp.Len() > 0 {
+		next[thpDrop] = thp.String()
+	}
+	return nil
+}
+
+var oomUnits = map[string]int{"ssh": -900, "sshd": -900, "adam-xray": -500, "xray": -500, "snell": -500, "adam-realm": -500, "realm": -500, "nowhere": -500, "adam-caddy": -300, "caddy": -300, "adam-cloudflared": -300, "cloudflared": -300}
+
+func (t *memTx) oom(next map[string]string) error {
+	for unit, score := range oomUnits {
+		out, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=LoadState", "--value", unit+".service")
+		if e != nil || out != "loaded" {
+			continue
+		}
+		next[unitDir+unit+".service.d/99-adam-memory.conf"] = fmt.Sprintf("[Service]\nOOMScoreAdjust=%d\n", score)
+		pid, e := t.ops.Run(t.ctx, "systemctl", "show", "--property=MainPID", "--value", unit+".service")
+		if e != nil || number(pid) <= 1 {
+			continue
+		}
+		key := t.processKey(pid)
+		if key == "" {
+			continue
+		}
+		path := "/proc/" + pid + "/oom_score_adj"
+		old := t.read(path)
+		if old == "" {
+			continue
+		}
+		if _, saved := t.state.Scores[key]; !saved {
+			t.state.Scores[key] = old
+		}
+		if old == strconv.Itoa(score) {
+			continue
+		}
+		if e = t.write(path, strconv.Itoa(score)); e != nil {
+			return e
+		}
+		t.deferUndo(func() error {
+			if key == t.processKey(pid) {
+				return t.write(path, old)
+			}
+			return nil
+		})
+	}
+	return nil
+}
+func (m Memory) processKey(pid string) string {
+	stat := m.read("/proc/" + pid + "/stat")
+	fields := strings.Fields(stat[strings.LastIndexByte(stat, ')')+1:])
+	if len(fields) < 20 {
+		return ""
+	}
+	return pid + ":" + fields[19] + ":" + m.read("/proc/sys/kernel/random/boot_id")
+}
+func (t *memTx) restoreScores() error {
+	for key, v := range t.state.Scores {
+		pid, _, _ := strings.Cut(key, ":")
+		if t.processKey(pid) != key {
+			continue
+		}
+		path := "/proc/" + pid + "/oom_score_adj"
+		prior := t.read(path)
+		if e := t.write(path, v); e != nil {
+			return e
+		}
+		t.deferUndo(func() error {
+			if key == t.processKey(pid) {
+				return t.write(path, prior)
+			}
+			return nil
+		})
+	}
+	return nil
+}
+func (t *memTx) early(ram int) (string, error) {
+	binary := "/usr/bin/earlyoom"
+	if !t.exists(binary) {
+		return "", errors.New("--with-earlyoom requires an existing /usr/bin/earlyoom")
+	}
+	if t.run("systemctl", "is-active", "--quiet", "earlyoom.service") == nil || t.run("systemctl", "is-enabled", "--quiet", "earlyoom.service") == nil {
+		return "", errors.New("earlyoom already managed externally")
+	}
+	floor := 5
+	if ram <= 1024 {
+		floor = 10
+	}
+	return fmt.Sprintf(`[Unit]
+Description=Adam optional low memory guard
+[Service]
+ExecStart=%s -m %d -s 10 --avoid '^(sshd|sshd-session|xray|snell-server|realm|nowhere|caddy|cloudflared)$'
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+`, binary, floor), nil
+}
