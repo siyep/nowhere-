@@ -30,7 +30,8 @@ cache_size = 256
 no_tcp = false
 use_udp = true
 tcp_timeout = 5
-udp_timeout = 30
+udp_timeout = 60
+zero_copy = true
 tcp_keepalive = 15
 tcp_keepalive_probe = 3
 `
@@ -41,7 +42,7 @@ var emptyEndpoints = regexp.MustCompile(`(?m)^[ \t]*endpoints[ \t]*=[ \t]*\[\][ 
 type rule struct {
 	name, fragment string
 	port           int
-	tcp, udp       bool
+	tcp, udp, v6   bool
 }
 
 func loadRules(dir string, warnings io.Writer) ([]rule, error) {
@@ -69,6 +70,20 @@ func loadRules(dir string, warnings io.Writer) ([]rule, error) {
 			continue
 		}
 		result = append(result, r)
+	}
+	// A solitary [::] listener retains its normal dual-stack behavior.
+	v4 := map[int]rule{}
+	for _, r := range result {
+		if !r.v6 {
+			prev := v4[r.port]
+			v4[r.port] = rule{tcp: prev.tcp || r.tcp, udp: prev.udp || r.udp}
+		}
+	}
+	for i, r := range result {
+		peer := v4[r.port]
+		if r.v6 && (peer.tcp && r.tcp || peer.udp && r.udp) {
+			result[i].fragment = strings.Replace(r.fragment, "\nnetwork = { ", "\nnetwork = { ipv6_only = true, ", 1)
+		}
 	}
 	return result, nil
 }
@@ -146,7 +161,7 @@ func renderRule(id string, props map[string]string) (rule, error) {
 		}
 	}
 	text.WriteString(" }\n")
-	return rule{id, text.String(), lport, tcp, udp}, nil
+	return rule{id, text.String(), lport, tcp, udp, local.Unmap().Is6()}, nil
 }
 
 func port(raw string) int {
@@ -160,4 +175,34 @@ func port(raw string) int {
 func tomlString(raw string) string {
 	quoted, _ := json.Marshal(raw)
 	return string(quoted)
+}
+
+var networkSection = regexp.MustCompile(`(?ms)^\[network\][^\n]*\n[^\[]*`)
+var udpSetting = regexp.MustCompile(`(?m)^[ \t]*udp_timeout[ \t]*=[ \t]*([0-9]+)`)
+var zeroSetting = regexp.MustCompile(`(?m)^[ \t]*zero_copy[ \t]*=`)
+
+// Preserve explicit settings in saved and imported base fragments.
+func networkDefaults(base string) string {
+	section := networkSection.FindString(base)
+	if section == "" {
+		return base + "\n[network]\nzero_copy = true\nudp_timeout = 60\n"
+	}
+	var defaults string
+	if !zeroSetting.MatchString(section) {
+		defaults += "zero_copy = true\n"
+	}
+	if !udpSetting.MatchString(section) {
+		defaults += "udp_timeout = 60\n"
+	}
+	i := strings.Index(base, section) + strings.IndexByte(section, '\n') + 1
+	return base[:i] + defaults + base[i:]
+}
+func UDPTimeout() int {
+	b, _ := os.ReadFile(filepath.Join(fragmentsPath, "00-base.toml"))
+	if m := udpSetting.FindStringSubmatch(networkSection.FindString(string(b))); m != nil {
+		if v, e := strconv.Atoi(m[1]); e == nil && v > 0 {
+			return v
+		}
+	}
+	return 60
 }

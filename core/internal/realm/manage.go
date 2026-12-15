@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -232,6 +233,7 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 	type socket struct {
 		port     int
 		protocol string
+		v6       bool
 	}
 	registered := ports.Collect(ports.Discover(ctx, ""))
 	previous := map[socket]bool{}
@@ -247,7 +249,8 @@ func validateListeners(ctx context.Context, before, after map[string]map[string]
 		}
 		for _, proto := range []string{"tcp", "udp"} {
 			if selected := values["RULE_PROTO"]; selected == "" || selected == "both" || selected == proto {
-				sockets = append(sockets, socket{n, proto})
+				ip, _ := netip.ParseAddr(strings.Trim(values["RULE_LIP"], "[]"))
+				sockets = append(sockets, socket{n, proto, ip.Unmap().Is6()})
 			}
 		}
 		return sockets
