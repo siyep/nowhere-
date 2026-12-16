@@ -1,0 +1,23 @@
+{
+  "outbounds": [
+    {
+      "outbounds": [
+        "edge-1",
+        "exit-1"
+      ],
+      "tag": "Fleet",
+      "type": "selector"
+    },
+    {
+      "password": "fixture",
+      "tag": "edge-1",
+      "type": "shadowsocks"
+    },
+    {
+      "detour": "edge-1",
+      "password": "fixture",
+      "tag": "exit-1",
+      "type": "shadowsocks"
+    }
+  ]
+}

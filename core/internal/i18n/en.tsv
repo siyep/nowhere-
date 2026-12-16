@@ -3399,3 +3399,6 @@ zram0 已被其他服务或进程占用。	zram0 is in use by another service or
 本机告警 JSON 文件路径	Local alert JSON file path
 请检查配置文件内容和 0600 权限	Check the configuration and file mode 0600
 覆盖本机告警推送配置？	Replace the local alert settings?
+恢复已完成。更新主控清单、同步上游 Realm 并重新导出四端配置？	Restore completed. Update the inventory and upstream Realm rules and regenerate all four profiles?
+完整性基线	Integrity baseline
+漂移巡检与中转联动	Drift audit and relay updates

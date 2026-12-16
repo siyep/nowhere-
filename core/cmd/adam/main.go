@@ -128,6 +128,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "integrity":
 		return integrityCommand(rest, stdout)
 	case "fleet":
+		if len(rest) > 0 && rest[0] == "relink" {
+			return relinkCommand(rest[1:], stdout, opts)
+		}
+		if len(rest) == 1 && rest[0] == "_relink" {
+			return remoteRelink(opts)
+		}
 		if len(rest) > 0 && (rest[0] == "audit" || rest[0] == "upgrade" && slices.ContainsFunc(rest, func(a string) bool {
 			return a == "--core" || strings.HasPrefix(a, "--core=") || a == "--version" || a == "--json" || a == "--dry-run" || a == "--canary-node"
 		})) {
@@ -324,6 +330,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		return handleMaintenanceJob(action, stdout, stderr)
 
 	case "export":
+		if len(rest) > 0 && rest[0] == "render" {
+			return renderCommand(rest[1:], stdout)
+		}
 		return handleClientExport(rest, stdout, stderr, opts, loc)
 
 	case "maintain-log":
@@ -585,6 +594,10 @@ func printUsage(w io.Writer, loc i18n.Localizer) {
 	fmt.Fprintf(w, "  %-46s %s\n", "doctor [--json]", loc.T("系统、服务与权限一键诊断"))
 	fmt.Fprintf(w, "  %-46s %s\n", "tune memory status|apply|resize|remove [--json]", loc.T("内存优化"))
 	fmt.Fprintf(w, "  %-46s %s\n", "core set|list|unlock|rollback <name>", loc.T("核心版本管理"))
+	fmt.Fprintf(w, "  %-46s %s\n", "notify status|test --json", loc.T("告警推送设置"))
+	fmt.Fprintf(w, "  %-46s %s\n", "integrity init|verify [--notify] --json", loc.T("完整性基线"))
+	fmt.Fprintf(w, "  %-46s %s\n", "fleet audit|upgrade|relink --json", loc.T("漂移巡检与中转联动"))
+	fmt.Fprintf(w, "  %-46s %s\n", "export render --all --out DIR --json", loc.T("离线聚合导出"))
 	fmt.Fprintf(w, "  %-46s %s\n", "fleet list|status|doctor|upgrade|backup|export", loc.T("主节点管理及备份"))
 	fmt.Fprintf(w, "  %-46s %s\n", "restore <file> [--new-ip IP] [--validate-only] [--root <d>]", loc.T("C1/C2 加固归档安全校验与恢复"))
 	fmt.Fprintf(w, "  %-46s %s\n", "backup [--encrypt [--in <f> --out <f.enc>]]", loc.T("备份受管配置，也可加密已有归档"))

@@ -1,0 +1,25 @@
+policy_groups:
+    - select:
+        name: Fleet
+        policies:
+            - edge-1
+            - exit-1
+proxies:
+    - snell:
+        mode: default
+        name: edge-1
+        port: 443
+        psk: fixture
+        server: example.org
+        version: 6
+    - snell:
+        mode: default
+        name: exit-1
+        port: 443
+        prev_hop: edge-1
+        psk: fixture
+        server: example.org
+        version: 6
+rules:
+    - default:
+        policy: Fleet

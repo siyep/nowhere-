@@ -118,10 +118,14 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 	cfg := fs.String("config", "", "R2 file")
 	obj := fs.String("object", "", "object")
 	out := fs.String("out", "", "output")
+	relink := fs.Bool("relink", false, "update upstream rules after restore")
 	ip := fs.String("new-ip", "", "destination IP")
 	hour := fs.Int("hour", 3, "hour")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return errors.New("invalid fleet options")
+	}
+	if *relink && (op != "restore" || *ip == "" || n.Name == "") {
+		return errors.New("relink requires restore, node and new IP")
 	}
 	if *only && op != "upgrade" {
 		return errors.New("--canary-only requires upgrade")
@@ -243,7 +247,17 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 			if *ip != "" {
 				cmd = append(cmd, "--new-ip", *ip)
 			}
-			return fleet.Stream(ns[0], data, io.Discard, cmd...)
+			target := ns[0]
+			if *ip != "" {
+				target.Host = *ip
+			}
+			if err := fleet.Stream(target, data, io.Discard, cmd...); err != nil {
+				return err
+			}
+			if *ip != "" {
+				return afterRestore(g, opts, *inv, n.Name, *ip, *relink)
+			}
+			return nil
 		})
 	}
 	return nil

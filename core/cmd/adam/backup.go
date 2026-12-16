@@ -156,11 +156,25 @@ func runBackup(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.L
 
 func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i18n.Localizer) int {
 	root := os.Getenv("ADAM_ROOT_PREFIX")
-	var archive, newIP string
+	var archive, newIP, node string
+	inv := inventoryPath()
+	relink := false
 	var network ports.RestoreNetwork
 	var validateOnly, customRoot bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--node", "--inventory":
+			if i+1 >= len(args) {
+				return 2
+			}
+			if args[i] == "--node" {
+				node = args[i+1]
+			} else {
+				inv = args[i+1]
+			}
+			i++
+		case "--relink":
+			relink = true
 		case "--new-ip":
 			i++
 			if i >= len(args) || args[i] == "" {
@@ -186,6 +200,9 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 			}
 			archive = args[i]
 		}
+	}
+	if relink && (node == "" || newIP == "" || !opts.AssumeYes || opts.remoteRestore) {
+		return 2
 	}
 	live := !validateOnly && root == "" && !customRoot
 	ui := opts.prompter(stderr)
@@ -287,6 +304,12 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if live && newIP != "" && node != "" && !opts.remoteRestore {
+		if err := afterRestore(guide{stdout, ui, loc}, opts, inv, node, newIP, relink); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	}
 	if !live {
 		fmt.Fprintln(stdout, loc.T("恢复完成"))

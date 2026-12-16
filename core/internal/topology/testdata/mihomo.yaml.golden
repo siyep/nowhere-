@@ -1,0 +1,16 @@
+proxies:
+    - name: edge-1
+      password: fixture
+      type: ss
+    - dialer-proxy: edge-1
+      name: exit-1
+      password: fixture
+      type: ss
+proxy-groups:
+    - name: Fleet
+      proxies:
+        - edge-1
+        - exit-1
+      type: select
+rules:
+    - MATCH,Fleet
