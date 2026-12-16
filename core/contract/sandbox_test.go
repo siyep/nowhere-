@@ -101,6 +101,10 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	expect(panel, "1) Recommended", "1) 一键推荐")
 	expect(panel, "4) Remove memory optimization", "4) 卸载内存优化")
 	f.require(utf8.ValidString(panel.stdout) && !strings.Contains(panel.stdout, "�"), "invalid memory menu text")
+	for _, output := range []result{panel, f.command(adam, "tune", "memory", "status")} {
+		expect(output, "Kernel type ", "内核类型 ")
+		expect(output, "zram available false · Reason container", "zram 可用 false · 检测原因 container")
+	}
 	memoryStatus := f.command(adam, "tune", "memory", "status", "--json")
 	f.success(memoryStatus)
 	f.require(strings.Contains(memoryStatus.stdout, `"schema_version":1`) && strings.Contains(memoryStatus.stdout, `"checks":`), "missing memory schema")

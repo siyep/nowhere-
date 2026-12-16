@@ -18,6 +18,7 @@ import (
 )
 
 var memoryWarnings = map[string]string{
+	"device_busy":        "zram0 已被其他服务或进程占用。",
 	"module_unavailable": "当前内核未检测到可用的 zram 设备或可加载模块。",
 	"module_load_failed": "当前内核未能加载 zram 模块或创建设备，已改用磁盘交换空间。",
 	"container":          "容器中禁止修改交换空间和内核参数。",
@@ -34,6 +35,7 @@ var memoryWarnings = map[string]string{
 func (t tuningCLI) memoryPanel(r tuning.MemoryReport, plan bool) {
 	tr := t.loc.T
 	fmt.Fprintf(t.out, "\n%s · RAM %d MiB · %s %d MiB · %s %d MiB\n", tr("内存优化"), r.RAM, tr("可用内存"), r.Available, tr("磁盘可用"), r.DiskFree)
+	fmt.Fprintf(t.out, "%s %s · %s %t · %s %s\n", tr("内核类型"), r.KernelType, tr("zram 可用"), r.ZramAvailable, tr("检测原因"), r.ZramReason)
 	p, label := r.Current, "当前托管配置"
 	if plan {
 		p, label = r.Plan, "预计配置"

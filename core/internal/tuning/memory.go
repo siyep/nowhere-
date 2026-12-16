@@ -133,7 +133,7 @@ func newerKernel(running, target string) bool {
 		if len(parts) != 3 {
 			return nil, ""
 		}
-		nums := make([]int, 4)
+		nums := make([]int, 5)
 		for i, p := range parts {
 			n, e := strconv.Atoi(p)
 			if e != nil || n < 0 {
@@ -145,6 +145,15 @@ func newerKernel(running, target string) bool {
 			if n, e := strconv.Atoi(abi); e == nil && n >= 0 {
 				nums[3] = n
 				flavor = tail
+			}
+		}
+		// Keep the architecture in the flavor, but compare the final
+		// XanMod revision numerically (xanmod10 follows xanmod9).
+		start := strings.LastIndexByte(flavor, '-') + 1
+		if rev, ok := strings.CutPrefix(flavor[start:], "xanmod"); ok {
+			if n, err := strconv.ParseUint(rev, 10, 31); err == nil {
+				nums[4] = int(n)
+				flavor = flavor[:start] + "xanmod"
 			}
 		}
 		return nums, flavor
@@ -337,6 +346,12 @@ func (m Memory) probe(s *memoryState) (MemoryReport, string, error) {
 	if !r.Systemd {
 		r.Warnings = append(r.Warnings, "no_systemd")
 	}
+	if !r.ZramSupported {
+		r.Warnings = append(r.Warnings, "module_unavailable")
+	}
+	if r.ZramBusy {
+		r.Warnings = append(r.Warnings, "device_busy")
+	}
 	if r.Pending {
 		r.Warnings = append(r.Warnings, "reboot_first")
 	}
@@ -378,9 +393,6 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 	if o.ZramPct > 0 && o.Preset != "disk" {
 		if !r.Systemd || !r.ZramSupported || r.ZramBusy {
 			r.Warnings = append(r.Warnings, "zram_unavailable")
-			if !r.ZramSupported {
-				r.Warnings = append(r.Warnings, "module_unavailable")
-			}
 			if o.Preset == "zram" || o.ExplicitZram {
 				return errors.New("zram unavailable or occupied / zram 不可用或被占用")
 			}
