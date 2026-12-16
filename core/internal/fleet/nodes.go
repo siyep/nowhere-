@@ -51,14 +51,7 @@ func (ns Nodes) Validate() error {
 	return nil
 }
 func ReadPrivate(path string, v any) error {
-	s, e := os.Lstat(path)
-	if e != nil {
-		return e
-	}
-	if !s.Mode().IsRegular() || s.Mode().Perm()&0077 != 0 || s.Size() > 1<<20 {
-		return errors.New("private file required (0600)")
-	}
-	b, e := os.ReadFile(path)
+	b, e := config.ReadPrivateFile(path, 1<<20)
 	if e != nil {
 		return e
 	}

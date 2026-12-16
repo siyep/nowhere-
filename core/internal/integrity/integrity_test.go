@@ -10,7 +10,7 @@ func TestChecksums(t *testing.T) {
 	p := t.TempDir() + "/xray"
 	os.WriteFile(p, []byte("abc"), 0600)
 	d := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-	for _, s := range []string{d, d + " *xray", "SHA2-256(xray)= " + d, "SHA256: " + d} {
+	for _, s := range []string{d, d + " *xray", "SHA2-256(xray)= " + d, "SHA256: " + d, "SHA256=" + d, "SHA256:" + d, "SHA256 " + d} {
 		if e := VerifyChecksumFile(p, s); e != nil {
 			t.Fatal(e, s)
 		}

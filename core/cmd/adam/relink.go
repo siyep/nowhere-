@@ -10,6 +10,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/execx"
 	"github.com/siyep/nowhere-/core/internal/fleet"
 	"github.com/siyep/nowhere-/core/internal/lock"
+	"github.com/siyep/nowhere-/core/internal/notify"
 	"github.com/siyep/nowhere-/core/internal/realm"
 	"github.com/siyep/nowhere-/core/internal/service"
 	"github.com/siyep/nowhere-/core/internal/topology"
@@ -173,7 +174,24 @@ func afterRestore(g guide, opts cliOpts, inv, node, ip string, apply bool) error
 		return nil
 	}
 	opts.AssumeYes = true
-	if relinkCommand([]string{"--inventory", inv, "--node", node, "--new-ip", ip, "--apply", "--re-export"}, g.out, opts) != 0 {
+	code := relinkCommand([]string{"--inventory", inv, "--node", node, "--new-ip", ip, "--apply", "--re-export"}, g.out, opts)
+	return restoreRelinkResult(code, node, notify.Emit)
+}
+
+var errRelayRollback = errors.New("restore completed, relay rollback failed; verify upstream rules immediately")
+
+func restoreExit(err error) int {
+	if errors.Is(err, errRelayRollback) {
+		return 13
+	}
+	return 1
+}
+func restoreRelinkResult(code int, node string, emit func(context.Context, notify.Event) error) error {
+	if code == 13 {
+		err := emit(context.Background(), notify.Event{Type: "relink", NodeID: node, Severity: notify.Critical, Fingerprint: "restore:rollback_failed", Force: true})
+		return errors.Join(errRelayRollback, err)
+	}
+	if code != 0 {
 		return errors.New("restore completed, verify relay and profile state")
 	}
 	return nil

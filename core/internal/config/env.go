@@ -275,3 +275,24 @@ func IsSafeHost(h string) bool {
 func IsValidEmail(e string) bool {
 	return EmailRe.MatchString(strings.TrimSpace(e))
 }
+
+// ReadPrivateFile checks the opened file, so a path replacement cannot bypass ownership checks.
+func ReadPrivateFile(path string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if st.Mode() != 0600 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, fmt.Errorf("private file required (0600, owned by current user)")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("private file too large")
+	}
+	return data, err
+}

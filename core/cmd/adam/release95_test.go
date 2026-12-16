@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"github.com/siyep/nowhere-/core/internal/notify"
 	"os"
 	"strings"
 	"testing"
@@ -55,5 +58,33 @@ func TestRelinkRequiresYes(t *testing.T) {
 	}
 	if code := run(append(args, "--yes"), &out, &out); code != 0 {
 		t.Fatal(code, out.String())
+	}
+}
+
+func TestRestoreRollbackFailure(t *testing.T) {
+	var sent []notify.Event
+	send := func(_ context.Context, e notify.Event) error { sent = append(sent, e); return errors.New("offline") }
+	if e := restoreRelinkResult(0, "exit", send); e != nil {
+		t.Fatal(e)
+	}
+	for _, code := range []int{1, 13} {
+		if got := restoreExit(restoreRelinkResult(code, "exit", send)); got != code {
+			t.Fatal(got)
+		}
+	}
+	if len(sent) != 1 || sent[0].NodeID != "exit" || !sent[0].Force || sent[0].Severity != notify.Critical {
+		t.Fatal(sent)
+	}
+}
+
+func TestInventoryWithoutHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	want := ""
+	if os.Geteuid() == 0 {
+		want = "/root/.config/adam/fleet.json"
+	}
+	if got := inventoryPath(); got != want {
+		t.Fatal(got)
 	}
 }

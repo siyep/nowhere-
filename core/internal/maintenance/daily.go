@@ -130,7 +130,7 @@ func (m Manager) Daily(ctx context.Context) error {
 		}
 	}
 	for _, row := range cert.ManagedStatus("", "/etc/nowhere", time.Now()) {
-		if row.TLSMode == "2" && row.Fingerprint != "" {
+		if row.Domain != "" {
 			_ = events.Emit(ctx, events.Event{Type: events.EventCertExpiring, Severity: events.Warning, Fingerprint: "acme:" + row.Domain, Recovery: row.RuntimeDays >= 14})
 		}
 	}

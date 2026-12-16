@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/siyep/nowhere-/core/internal/config"
 	"net"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -79,15 +79,11 @@ func validateEventNoSecrets(e Event) error {
 }
 func Load(path string) (Config, error) {
 	var c Config
-	st, err := os.Lstat(path)
+	b, err := config.ReadPrivateFile(path, 65536)
 	if err != nil {
 		return c, err
 	}
-	if st.Mode() != 0600 || st.Size() > 65536 {
-		return c, invalid
-	}
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &c) != nil {
+	if json.Unmarshal(b, &c) != nil {
 		return Config{}, invalid
 	}
 	if c.Hours == 0 {

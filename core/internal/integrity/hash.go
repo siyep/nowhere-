@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/siyep/nowhere-/core/internal/config"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func Hash(path string) (FileDigest, error) {
 	return FileDigest(hex.EncodeToString(h.Sum(nil))), nil
 }
 
-var dgst = regexp.MustCompile(`(?i)^SHA(?:2-)?256\s*(?:\(([^)]+)\))?\s*[:=]?\s+([a-f0-9]{64})$`)
+var dgst = regexp.MustCompile(`(?i)^SHA(?:2-)?256\s*(?:\(([^)]+)\))?\s*(?:[:=]\s*|\s+)([a-f0-9]{64})$`)
 var mismatch = errors.New("SHA-256 mismatch or missing trusted checksum")
 
 func VerifyChecksumFile(path, listing string) error {
@@ -68,14 +69,10 @@ func VerifyChecksumFile(path, listing string) error {
 }
 func SnellLock() (string, error) {
 	const p = "/etc/adam/snell.sha256"
-	st, e := os.Lstat(p)
-	if os.IsNotExist(e) {
+	b, err := config.ReadPrivateFile(p, 128)
+	if os.IsNotExist(err) {
 		return "", nil
 	}
-	if e != nil || st.Mode() != 0600 || st.Size() > 128 {
-		return "", mismatch
-	}
-	b, err := os.ReadFile(p)
 	sum := strings.TrimSpace(string(b))
 	if _, bad := hex.DecodeString(sum); err != nil || bad != nil || len(sum) != 64 {
 		return "", mismatch

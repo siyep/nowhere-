@@ -74,7 +74,13 @@ func integrityCommand(a []string, out io.Writer) int {
 	return output(out, r, code)
 }
 func inventoryPath() string {
-	base, _ := os.UserConfigDir()
+	base, err := os.UserConfigDir()
+	if err != nil {
+		if os.Geteuid() != 0 {
+			return ""
+		}
+		base = "/root/.config"
+	}
 	return filepath.Join(base, "adam", "fleet.json")
 }
 
@@ -182,15 +188,19 @@ func fleetOps(args []string, out io.Writer, opts cliOpts) int {
 	}
 	return output(out, report, report.Code)
 }
-func dailyAudit() {
+func dailyAudit(log func(string, int)) {
 	if _, e := os.Stat(integrity.Path); e == nil {
-		integrityCommand([]string{"verify", "--notify"}, io.Discard)
+		if code := integrityCommand([]string{"verify", "--notify"}, io.Discard); code != 0 {
+			log("integrity verify", code)
+		}
 	}
 	if _, e := os.Stat(inventoryPath()); e == nil {
 		a := []string{"audit", "--notify"}
 		if _, e := os.Stat("/etc/adam/fleet-baseline.json"); e == nil {
 			a = append(a, "--baseline", "/etc/adam/fleet-baseline.json")
 		}
-		fleetOps(a, io.Discard, cliOpts{})
+		if code := fleetOps(a, io.Discard, cliOpts{}); code != 0 {
+			log("fleet audit", code)
+		}
 	}
 }

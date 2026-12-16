@@ -308,7 +308,7 @@ func handleRestore(args []string, stdout, stderr io.Writer, opts cliOpts, loc i1
 	if live && newIP != "" && node != "" && !opts.remoteRestore {
 		if err := afterRestore(guide{stdout, ui, loc}, opts, inv, node, newIP, relink); err != nil {
 			fmt.Fprintln(stderr, err)
-			return 1
+			return restoreExit(err)
 		}
 	}
 	if !live {

@@ -141,7 +141,7 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 		}
 		if err := fleetCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
 			fmt.Fprintln(stderr, err)
-			return 1
+			return restoreExit(err)
 		}
 		return 0
 	case "core":

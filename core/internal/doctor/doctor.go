@@ -278,6 +278,8 @@ func permissionIssues(rooted func(string) string, initBackend string) []string {
 		path string
 		mode os.FileMode
 	}{
+		{"/etc/adam/notify.json", 0600}, {"/var/lib/adam/notify-state.json", 0600},
+		{"/var/lib/adam/integrity.json", 0600}, {"/etc/adam/snell.sha256", 0600}, {"/etc/adam/fleet-baseline.json", 0600},
 		{"/var/lib/adam/memory-state.json", 0600}, {"/swapfile.adam", 0600}, {"/var/lib/adam/memory-backups", os.ModeDir | 0700},
 	} {
 		path := rooted(item.path)

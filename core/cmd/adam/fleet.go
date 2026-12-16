@@ -157,13 +157,9 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		return errors.New("adam fleet list|add|edit|remove|status|doctor|upgrade|backup|objects|download|restore|schedule|export")
 	}
 	op := args[0]
-	base, e := os.UserConfigDir()
-	if e != nil {
-		return e
-	}
 	fs := flag.NewFlagSet("fleet", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	inv := fs.String("inventory", filepath.Join(base, "adam", "fleet.json"), "inventory")
+	inv := fs.String("inventory", inventoryPath(), "inventory")
 	var n fleet.Node
 	fs.StringVar(&n.Name, "node", "", "name")
 	fs.StringVar(&n.Host, "host", "", "host")

@@ -45,12 +45,8 @@ func Dispatch(ctx context.Context, c Config, path string, s Sender, e Event) err
 	}
 	defer lease.Close()
 	records := map[string]DedupRecord{}
-	if st, err := os.Lstat(path); err == nil {
-		if st.Mode() != 0600 || st.Size() > 8<<20 {
-			return invalid
-		}
-		b, err := os.ReadFile(path)
-		if err != nil || json.Unmarshal(b, &records) != nil || records == nil {
+	if b, err := config.ReadPrivateFile(path, 8<<20); err == nil {
+		if json.Unmarshal(b, &records) != nil || records == nil {
 			return invalid
 		}
 	} else if !os.IsNotExist(err) {

@@ -88,16 +88,12 @@ func scan(root string) (Baseline, error) {
 func Read(root string) (Baseline, error) {
 	var b Baseline
 	p := filepath.Join(root, Path)
-	st, e := os.Lstat(p)
+	raw, e := config.ReadPrivateFile(p, 4<<20)
 	if e != nil {
 		return b, e
 	}
-	invalid := errors.New("invalid integrity baseline (0600 required)")
-	if st.Mode() != 0600 || st.Size() > 4<<20 {
-		return b, invalid
-	}
-	raw, e := os.ReadFile(p)
-	if e != nil || json.Unmarshal(raw, &b) != nil || b.Schema != 1 || b.Binaries == nil {
+	invalid := errors.New("invalid integrity baseline")
+	if json.Unmarshal(raw, &b) != nil || b.Schema != 1 || b.Binaries == nil {
 		return b, invalid
 	}
 	for p, d := range b.Binaries {

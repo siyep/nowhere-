@@ -81,3 +81,19 @@ func TestMemoryPermissions(t *testing.T) {
 		t.Fatal(issues)
 	}
 }
+
+func TestAuditPrivateFiles(t *testing.T) {
+	root := t.TempDir()
+	rooted := func(path string) string { return filepath.Join(root, path) }
+	for _, p := range []string{"/etc/adam/notify.json", "/var/lib/adam/notify-state.json", "/var/lib/adam/integrity.json", "/etc/adam/snell.sha256", "/etc/adam/fleet-baseline.json"} {
+		if err := os.MkdirAll(filepath.Dir(rooted(p)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(rooted(p), nil, 0400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := permissionIssues(rooted, "systemd"); len(got) != 5 {
+		t.Fatal(got)
+	}
+}
