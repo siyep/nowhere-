@@ -97,3 +97,21 @@ func TestAuditPrivateFiles(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSmokeSSHPort(t *testing.T) {
+	for _, c := range []struct {
+		ports []int
+		conn  string
+		want  int
+	}{
+		{[]int{60000, 62000}, "a b c 60000", 62000},
+		{[]int{22, 60000}, "a b c 60000", 22},
+		{[]int{60000}, "a b c 22", 60000},
+		{nil, "a b c 60222", 60222},
+		{nil, "a b c 99999", 0},
+	} {
+		if p := smokeSSHPort(c.ports, c.conn); p != c.want {
+			t.Fatal(c, p)
+		}
+	}
+}

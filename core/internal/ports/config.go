@@ -12,7 +12,15 @@ import (
 
 // Discover locates installed services and their state under root. An empty root selects the live host.
 func Discover(ctx context.Context, root string) Paths {
-	p := Paths{SSHPorts: SSHPorts(ctx, root), ACMERenewal: rooted(root, "/etc/letsencrypt/renewal")}
+	return discover(root, SSHPorts(ctx, root))
+}
+
+// DiscoverForAudit keeps the SSH session separate from configured and listening ports.
+func DiscoverForAudit(ctx context.Context) Paths {
+	return discover("", sshPorts(ctx, "", false, ""))
+}
+func discover(root string, ssh []int) Paths {
+	p := Paths{SSHPorts: ssh, ACMERenewal: rooted(root, "/etc/letsencrypt/renewal")}
 	if installed(root, "/usr/local/bin/nowhere", "nowhere") {
 		p.NowhereEnv = rooted(root, "/etc/nowhere/nowhere.env")
 		p.NowhereRole = rooted(root, "/etc/nowhere/role")

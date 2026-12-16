@@ -2141,7 +2141,7 @@ Webhook 通知已保存（0600 权限）	Webhook notification saved (mode 0600)
 加密备份已保存：	Encrypted backup saved: 
 发送测试通知	Send test notification
 告警推送已切换为:	Alert notifications toggled to:
-告警通知设置（Telegram / Bark / Webhook）	Alert notifications (Telegram / Bark / Webhook)
+旧版告警设置（notify.env）	Legacy alerts (notify.env)
 地址必须以 https:// 开头	URL must start with https://
 备份全部配置（支持 AES-256-CBC 加密）	Backup all configs (optional AES-256-CBC encryption)
 备份加密失败	Backup encryption failed
@@ -3417,3 +3417,4 @@ zram0 已被其他服务或进程占用。	zram0 is in use by another service or
 只读校验基线	Verify baseline without changes
 以当前可信状态建立基线	Create baseline from the current trusted state
 确认当前文件和服务可信并覆盖基线？	Trust the current files and services and overwrite the baseline?
+告警推送设置（事件推送 / notify.json）	Outbound alert settings (events / notify.json)

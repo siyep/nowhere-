@@ -41,17 +41,28 @@ func (r *Report) audit(root string) {
 		}
 	}
 }
+func smokeSSHPort(list []int, conn string) int {
+	for _, p := range list {
+		if p != 60000 {
+			return p
+		}
+	}
+	if len(list) > 0 {
+		return list[0]
+	}
+	if f := strings.Fields(conn); len(f) == 4 {
+		if p, e := strconv.ParseUint(f[3], 10, 16); e == nil {
+			return int(p)
+		}
+	}
+	return 0
+}
 func (r Report) Smoke() fleetops.NodeSnapshot {
 	s := fleetops.NodeSnapshot{Schema: 1, MinDays: r.MinDays, Integrity: r.Integrity, Issues: r.Issues, Zram: r.Memory["zram"] == "ok", Versions: map[string]string{}, Ports: map[string]bool{}, Generations: map[string]string{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	paths := ports.Discover(ctx, "")
-	if len(paths.SSHPorts) > 0 {
-		s.SSHPort = paths.SSHPorts[0]
-	}
-	if f := strings.Fields(os.Getenv("SSH_CONNECTION")); len(f) == 4 {
-		s.SSHPort, _ = strconv.Atoi(f[3])
-	}
+	paths := ports.DiscoverForAudit(ctx)
+	s.SSHPort = smokeSSHPort(paths.SSHPorts, os.Getenv("SSH_CONNECTION"))
 	if data, e := exec.CommandContext(ctx, "sshd", "-T").Output(); e == nil {
 		for line := range strings.SplitSeq(string(data), "\n") {
 			if v, ok := strings.CutPrefix(line, "passwordauthentication "); ok {

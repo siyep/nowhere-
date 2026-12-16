@@ -17,12 +17,14 @@ import (
 
 // SSHPorts gathers valid SSH listen ports from the session, configuration and sockets.
 func SSHPorts(ctx context.Context, root string) []int {
-	return sshPorts(ctx, root, false)
+	return sshPorts(ctx, root, false, os.Getenv("SSH_CONNECTION"))
 }
 
 // LiveSSHPorts excludes stale configuration and inactive socket units.
-func LiveSSHPorts(ctx context.Context) []int { return sshPorts(ctx, "", true) }
-func sshPorts(ctx context.Context, root string, live bool) []int {
+func LiveSSHPorts(ctx context.Context) []int {
+	return sshPorts(ctx, "", true, os.Getenv("SSH_CONNECTION"))
+}
+func sshPorts(ctx context.Context, root string, live bool, session string) []int {
 	seen := make(map[int]bool)
 	add := func(raw string) {
 		if port := portNumber(raw); port != 0 {
@@ -70,7 +72,7 @@ func sshPorts(ctx context.Context, root string, live bool) []int {
 			}
 		}
 		out, _ := runner.Output(ctx, "ss", "-H", "-tlnp")
-		readLiveSSH(os.Getenv("SSH_CONNECTION"), string(out), add)
+		readLiveSSH(session, string(out), add)
 	}
 
 	ports := make([]int, 0, len(seen))

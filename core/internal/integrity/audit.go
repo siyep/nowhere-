@@ -35,8 +35,20 @@ type Report struct {
 
 func names(root string, dirs ...string) ([]string, error) {
 	var result []string
+	seen := map[string]bool{}
 	for _, dir := range dirs {
-		entries, err := os.ReadDir(filepath.Join(root, dir))
+		real, err := filepath.EvalSymlinks(filepath.Join(root, dir))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if seen[real] {
+			continue
+		}
+		seen[real] = true
+		entries, err := os.ReadDir(real)
 		if os.IsNotExist(err) {
 			continue
 		}

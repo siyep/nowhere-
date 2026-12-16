@@ -34,6 +34,14 @@ func TestRenderCLIPrivate(t *testing.T) {
 	if code := run(args, &out, &log); code != 0 || json.Unmarshal(out.Bytes(), &files) != nil || len(files) != 4 || strings.Contains(out.String()+log.String(), "privatefixture") {
 		t.Fatalf("invalid render response (code %d)", code)
 	}
+	for _, tmpl := range []string{"{{", "{{.Missing}}", "no body"} {
+		if err := os.WriteFile(d+"/template", []byte(tmpl), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if code := run(append(args, "--template", d+"/template", "--out", d+"/invalid"), &out, &log); code != 2 {
+			t.Fatal(tmpl, code)
+		}
+	}
 	if err := os.Chmod(d+"/edge/surge.raw", 0644); err != nil {
 		t.Fatal(err)
 	}

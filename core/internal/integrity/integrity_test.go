@@ -49,3 +49,20 @@ func TestReadOnlyAudit(t *testing.T) {
 		t.Fatal("bad baseline")
 	}
 }
+
+func TestUnitAliases(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/usr/lib/systemd/system", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("usr/lib", root+"/lib"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/lib/systemd/system/new.service", nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := AuditBaseline(root, Baseline{})
+	if err != nil || len(r.Issues) != 1 || r.Issues[0].Kind != "unit" {
+		t.Fatal(r, err)
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"github.com/siyep/nowhere-/core/internal/clientexport"
 	"github.com/siyep/nowhere-/core/internal/fleet"
@@ -81,6 +82,9 @@ func renderCommand(args []string, out io.Writer) int {
 		}
 	}
 	files, e := topology.RenderOffline(t, o)
+	if errors.Is(e, topology.ErrRenderInput) {
+		return 2
+	}
 	if e != nil {
 		return 1
 	}

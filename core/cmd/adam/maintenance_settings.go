@@ -316,7 +316,7 @@ func (m maintenanceUI) menu() error {
 	choices[15] = menuAction{label: "一键诊断", action: command("doctor")}
 	choices[16] = menuAction{label: "清理日志（保留 200M）", action: command("log-cleanup")}
 	choices[17] = menuAction{label: "全局一键修复（全部组件 / 权限 / 证书 / 防火墙）", action: command("repair")}
-	choices[19] = menuAction{label: "告警通知设置（Telegram / Bark / Webhook）", action: m.notificationWizard,
+	choices[19] = menuAction{label: "旧版告警设置（notify.env）", action: m.notificationWizard,
 		state: func() (bool, error) { _, enabled, err := maintenance.NotificationStatus(); return enabled, err }}
 	choices[20] = menuAction{label: "导出多客户端配置（Mihomo / sing-box / Surge）", action: command("export")}
 	choices[24] = menuAction{label: "完整性基线", action: func() error {
@@ -336,7 +336,7 @@ func (m maintenanceUI) menu() error {
 		}
 		return nil
 	}}
-	choices[23] = menuAction{label: "告警推送设置", action: m.events}
+	choices[23] = menuAction{label: "告警推送设置（事件推送 / notify.json）", action: m.events}
 	choices[21] = menuAction{label: "配置只读 GitHub Token（提升 API 限额）", action: func() error { return m.githubToken(nil) }}
 	for {
 		g := guide{m.out, m.ui, m.loc}

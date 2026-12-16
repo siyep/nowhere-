@@ -15,6 +15,8 @@ import (
 //go:embed templates/profile.tmpl
 var defaultTemplate string
 
+var ErrRenderInput = errors.New("invalid export directory, profile or template")
+
 type Options struct {
 	Out, Client, Template string
 	Warn                  func(string, string)
@@ -48,14 +50,14 @@ func (p profile) Render(t TopologyIR, o Options, tmpl *template.Template, tmp st
 	var a Artifact
 	err := t.Nodes.render(format, groups, o.Warn, func(name string, b []byte, e error) error {
 		if e != nil {
-			return errors.New("invalid profile")
+			return ErrRenderInput
 		}
 		var buf bytes.Buffer
 		if tmpl.Execute(&buf, struct {
 			Client, Body string
 			Count        int
 		}{format, string(b), a.Count}) != nil || !bytes.Contains(buf.Bytes(), b) {
-			return errors.New("invalid profile template")
+			return ErrRenderInput
 		}
 		a.Path = filepath.Join(o.Out, name)
 		a.SHA = fmt.Sprintf("%x", sha256.Sum256(buf.Bytes()))
@@ -65,10 +67,10 @@ func (p profile) Render(t TopologyIR, o Options, tmpl *template.Template, tmp st
 }
 func RenderOffline(t TopologyIR, o Options) ([]Artifact, error) {
 	if t.ValidateRelayInvariants() != nil || len(t.Nodes) == 0 || o.Out == "" {
-		return nil, invalid
+		return nil, ErrRenderInput
 	}
 	if _, e := os.Lstat(o.Out); !os.IsNotExist(e) {
-		return nil, errors.New("choose a new export directory")
+		return nil, ErrRenderInput
 	}
 	if o.Warn == nil {
 		o.Warn = func(string, string) {}
@@ -76,7 +78,7 @@ func RenderOffline(t TopologyIR, o Options) ([]Artifact, error) {
 	formats := []string{"surge", "egern", "mihomo", "singbox"}
 	if o.Client != "" {
 		if Registry[o.Client] == nil {
-			return nil, invalid
+			return nil, ErrRenderInput
 		}
 		formats = []string{o.Client}
 	}
@@ -84,13 +86,13 @@ func RenderOffline(t TopologyIR, o Options) ([]Artifact, error) {
 	if o.Template != "" {
 		b, e := os.ReadFile(o.Template)
 		if e != nil || len(b) > 1<<20 {
-			return nil, invalid
+			return nil, ErrRenderInput
 		}
 		raw = string(b)
 	}
 	tmpl, e := template.New("profile").Option("missingkey=error").Parse(raw)
 	if e != nil {
-		return nil, invalid
+		return nil, ErrRenderInput
 	}
 	tmp, e := os.MkdirTemp(filepath.Dir(o.Out), ".adam-render-*")
 	if e != nil {
