@@ -17,6 +17,8 @@ import (
 type memFake struct {
 	m                 Memory
 	fs, profile, fail string
+	modprobeOutput    string
+	moduleLoads       int
 	free              int64
 	allocErr, once    error
 	log               []string
@@ -42,6 +44,9 @@ func (f *memFake) refresh() {
 }
 func (f *memFake) Run(_ context.Context, cmd string, args ...string) (string, error) {
 	line := cmd + " " + strings.Join(args, " ")
+	if cmd == "modprobe" && line != "modprobe -n -v zram" {
+		f.moduleLoads++
+	}
 	if f.fail != "" && strings.HasPrefix(line, f.fail) {
 		return "", syscall.ENOSPC
 	}
@@ -77,6 +82,8 @@ func (f *memFake) Run(_ context.Context, cmd string, args ...string) (string, er
 	}
 	f.log = append(f.log, line)
 	switch cmd {
+	case "modprobe":
+		return f.modprobeOutput, nil
 	case "btrfs":
 		return f.profile, nil
 	case "swapon":
@@ -407,6 +414,11 @@ func TestMemoryZramPreflight(t *testing.T) {
 		case "generator":
 			f.enabled["systemd-zram-setup@zram0.service"] = true
 		}
+		if mode != "unsupported" {
+			if r, e := f.m.Status(); e != nil || r.ZramReason != "device_busy" || !slices.Contains(r.Warnings, "device_busy") {
+				t.Fatal(mode, e, r)
+			}
+		}
 		o := recommended()
 		if r, e := f.m.Change(t.Context(), "apply", o, false); e != nil || r.Current.Swappiness != 10 || r.Current.Zram != 0 || !slices.Contains(r.Warnings, "zram_unavailable") {
 			t.Fatal(mode, e, r)
@@ -598,11 +610,18 @@ func TestMemoryKernelPending(t *testing.T) {
 		{"same kernel", generic, generic, "", false},
 		{"newer other flavor", generic, "7.3.0-50-lowlatency", "", false},
 		{"newer XanMod", xanmod, "7.3.9-x64v3-xanmod1", "", true},
+		{"XanMod revision", xanmod, "7.3.8-x64v3-xanmod2", "", true},
+		{"XanMod without arch", "7.3.8-xanmod1", "7.3.9-xanmod2", "", true},
+		{"numeric revision", "7.3.8-xanmod9", "7.3.8-xanmod10", "", true},
+		{"older revision", "7.3.8-xanmod10", "7.3.8-xanmod9", "", false},
+		{"other arch", xanmod, "7.3.8-x64v4-xanmod2", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := memoryFixture(t)
 			f.put("/proc/sys/kernel/osrelease", tc.running+"\n")
-			f.put("/run/reboot-required.pkgs", tc.packages)
+			if tc.packages != "" {
+				f.put("/run/reboot-required.pkgs", tc.packages)
+			}
 			image := "vmlinuz-" + tc.target
 			f.put("/boot/"+image, "")
 			for _, link := range []string{"/vmlinuz", "/boot/vmlinuz"} {
@@ -633,6 +652,7 @@ func TestMemoryKernelZramAvailability(t *testing.T) {
 		{"missing module", "7.3.8-x64v3-xanmod1", "xanmod", "module_unavailable"},
 		{"disabled config", "7.0.0-48-generic", "generic", "module_unavailable"},
 		{"load rejected", "6.12.9-custom", "other", "module_load_failed"},
+		{"blacklisted", "6.12.9-custom", "other", "module_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := memoryFixture(t)
@@ -649,6 +669,8 @@ func TestMemoryKernelZramAvailability(t *testing.T) {
 					f.fail = "modprobe"
 				case "disabled config":
 					f.put("/boot/config-"+tc.release, "# CONFIG_ZRAM is not set\n")
+				case "blacklisted":
+					f.modprobeOutput = "install /bin/false"
 				case "load rejected":
 					f.fail = "modprobe zram"
 				}
@@ -656,6 +678,15 @@ func TestMemoryKernelZramAvailability(t *testing.T) {
 			status, err := f.m.Status()
 			if err != nil {
 				t.Fatal(err)
+			}
+			if f.moduleLoads != 0 {
+				t.Fatal("status attempted to load zram")
+			}
+			if tc.reason == "module_unavailable" && !slices.Contains(status.Warnings, tc.reason) {
+				t.Fatal(status.Warnings)
+			}
+			if tc.name == "blacklisted" && !slices.Contains(f.log, "modprobe -n -v zram") {
+				t.Fatal(f.log)
 			}
 			data, err := json.Marshal(status)
 			if err != nil {
@@ -667,6 +698,19 @@ func TestMemoryKernelZramAvailability(t *testing.T) {
 			}
 			if fields["kernel_type"] != tc.kind || fields["zram_available"] != (tc.reason != "module_unavailable") || fields["zram_reason"] != status.ZramReason {
 				t.Fatal(string(data))
+			}
+			if tc.reason != "ready" {
+				for _, preset := range []bool{true, false} {
+					o := recommended()
+					if preset {
+						o.Preset = "zram"
+					} else {
+						o.ExplicitZram = true
+					}
+					if _, err := f.m.Change(t.Context(), "apply", o, false); err == nil || f.m.exists(memState) || f.m.exists(swapPath) {
+						t.Fatal("explicit zram request must fail without applying disk settings", preset, err)
+					}
+				}
 			}
 			r, err := f.m.Change(t.Context(), "apply", recommended(), false)
 			if err != nil || r.ZramReason != tc.reason || r.Current.Swap != 1024 || r.ZramAvailable != (tc.reason == "ready") {
