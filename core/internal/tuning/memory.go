@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/siyep/nowhere-/core/internal/service"
 	"maps"
 	"os"
 	"os/exec"
@@ -16,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/siyep/nowhere-/core/internal/service"
 	"golang.org/x/sys/unix"
 )
 
@@ -111,6 +111,49 @@ func (m Memory) admin() bool {
 	}
 	return false
 }
+func kernelType(release string) string {
+	switch {
+	case strings.Contains(strings.ToLower(release), "xanmod"):
+		return "xanmod"
+	case strings.HasSuffix(release, "-generic"):
+		return "generic"
+	case release == "":
+		return "unknown"
+	default:
+		return "other"
+	}
+}
+
+// Compare the numeric release and optional distro ABI only within the
+// same flavor. A distro symlink need not point at the selected boot entry.
+func newerKernel(running, target string) bool {
+	parse := func(release string) ([]int, string) {
+		base, flavor, _ := strings.Cut(release, "-")
+		parts := strings.Split(base, ".")
+		if len(parts) != 3 {
+			return nil, ""
+		}
+		nums := make([]int, 4)
+		for i, p := range parts {
+			n, e := strconv.Atoi(p)
+			if e != nil || n < 0 {
+				return nil, ""
+			}
+			nums[i] = n
+		}
+		if abi, tail, ok := strings.Cut(flavor, "-"); ok {
+			if n, e := strconv.Atoi(abi); e == nil && n >= 0 {
+				nums[3] = n
+				flavor = tail
+			}
+		}
+		return nums, flavor
+	}
+	a, fa := parse(running)
+	b, fb := parse(target)
+	return a != nil && b != nil && fa == fb && slices.Compare(b, a) > 0
+}
+
 func (m Memory) pending() bool {
 	for _, pkg := range strings.Fields(m.read("/run/reboot-required.pkgs")) {
 		if strings.HasPrefix(pkg, "linux-image") {
@@ -120,7 +163,7 @@ func (m Memory) pending() bool {
 	running := m.read("/proc/sys/kernel/osrelease")
 	for _, p := range []string{"/vmlinuz", "/boot/vmlinuz"} {
 		if link, e := os.Readlink(m.path(p)); e == nil && running != "" {
-			if v, ok := strings.CutPrefix(filepath.Base(link), "vmlinuz-"); ok && v != running {
+			if v, ok := strings.CutPrefix(filepath.Base(link), "vmlinuz-"); ok && newerKernel(running, v) {
 				return true
 			}
 		}
@@ -160,6 +203,10 @@ type MemoryPlan struct {
 	Early      bool   `json:"earlyoom"`
 }
 type MemoryReport struct {
+	KernelType    string `json:"kernel_type"`
+	ZramAvailable bool   `json:"zram_available"`
+	ZramReason    string `json:"zram_reason"`
+
 	Swaps         []swapEntry       `json:"swaps"`
 	Container     bool              `json:"is_container"`
 	ZramSupported bool              `json:"zram_supported"`
@@ -242,6 +289,7 @@ func (m Memory) probe(s *memoryState) (MemoryReport, string, error) {
 	if e != nil || ram <= 0 {
 		return r, fs, errors.New("cannot read memory or disk capacity")
 	}
+	r.KernelType = kernelType(m.read("/proc/sys/kernel/osrelease"))
 	r.Container = m.container()
 	r.Swaps = []swapEntry{}
 	swaps := m.swaps()
@@ -266,6 +314,23 @@ func (m Memory) probe(s *memoryState) (MemoryReport, string, error) {
 	r.DiskExisting = int((disk + 1023) / 1024)
 	r.DiskMax = remainingDisk(r.RAM, total, free, int64(r.DiskExisting))
 	r.ZramSupported, r.ZramBusy = m.zramProbe(s, r.Systemd, swaps)
+	switch {
+	case r.Container:
+		r.ZramReason = "container"
+	case !r.Admin:
+		r.ZramReason = "no_admin"
+	case !r.Systemd:
+		r.ZramReason = "no_systemd"
+	case !r.ZramSupported:
+		r.ZramReason = "module_unavailable"
+	case r.ZramBusy:
+		r.ZramReason = "device_busy"
+	case r.Pending:
+		r.ZramReason = "reboot_first"
+	default:
+		r.ZramAvailable = true
+		r.ZramReason = "ready"
+	}
 	if r.Container {
 		r.Warnings = append(r.Warnings, "container")
 	}
@@ -313,6 +378,9 @@ func (m Memory) plan(s *memoryState, r *MemoryReport, o MemoryOptions, fs string
 	if o.ZramPct > 0 && o.Preset != "disk" {
 		if !r.Systemd || !r.ZramSupported || r.ZramBusy {
 			r.Warnings = append(r.Warnings, "zram_unavailable")
+			if !r.ZramSupported {
+				r.Warnings = append(r.Warnings, "module_unavailable")
+			}
 			if o.Preset == "zram" || o.ExplicitZram {
 				return errors.New("zram unavailable or occupied / zram 不可用或被占用")
 			}
@@ -384,13 +452,15 @@ func (m Memory) container() bool {
 func (m Memory) zramProbe(s *memoryState, systemd bool, swaps map[string]swapEntry) (bool, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	supported := m.exists(zsys+"disksize") || m.exists(zsys)
+	supported := m.exists(zsys + "disksize")
 	if !supported {
-		_, e := m.ops.Run(ctx, "modinfo", "zram")
-		if e != nil {
-			_, e = m.ops.Run(ctx, "modprobe", "-n", "zram")
+		// modinfo alone cannot prove the running kernel can load the module.
+		release := m.read("/proc/sys/kernel/osrelease")
+		if release != "" && strings.Contains(m.read("/boot/config-"+release), "# CONFIG_ZRAM is not set") {
+			return false, false
 		}
-		supported = e == nil
+		out, e := m.ops.Run(ctx, "modprobe", "-n", "-v", "zram")
+		supported = e == nil && !strings.Contains(out, "install ")
 	}
 	_, active := swaps[zdev]
 	busy := (active || number(m.read(zsys+"disksize")) > 0) && !m.ownsZram(s.Plan)

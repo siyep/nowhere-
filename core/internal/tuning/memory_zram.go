@@ -38,7 +38,7 @@ func selectAlgorithm(raw, want string) string {
 	}
 	return ""
 }
-func (t *memTx) startZram(p *MemoryPlan) error {
+func (t *memTx) ensureZramDevice() error {
 	if !t.exists(zsys + "disksize") {
 		if e := t.run("modprobe", "zram", "num_devices=1"); e != nil {
 			return e
@@ -54,6 +54,12 @@ func (t *memTx) startZram(p *MemoryPlan) error {
 			return errors.New("timeout waiting for /dev/zram0")
 		case <-time.After(50 * time.Millisecond):
 		}
+	}
+	return nil
+}
+func (t *memTx) startZram(p *MemoryPlan) error {
+	if e := t.ensureZramDevice(); e != nil {
+		return e
 	}
 	if t.read(zsys+"disksize") != "0" {
 		return errors.New("zram0 in use or inaccessible")

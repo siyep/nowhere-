@@ -18,8 +18,10 @@ import (
 )
 
 var memoryWarnings = map[string]string{
-	"container":        "容器中禁止修改交换空间和内核参数。",
-	"zram_unavailable": "zram 不可用或已被占用，推荐方案改用磁盘交换空间。",
+	"module_unavailable": "当前内核未检测到可用的 zram 设备或可加载模块。",
+	"module_load_failed": "当前内核未能加载 zram 模块或创建设备，已改用磁盘交换空间。",
+	"container":          "容器中禁止修改交换空间和内核参数。",
+	"zram_unavailable":   "zram 不可用或已被占用，推荐方案改用磁盘交换空间。",
 
 	"no_admin":       "缺少 CAP_SYS_ADMIN，容器内无法启用 swap 或 zram。",
 	"no_systemd":     "非 systemd 环境，跳过 zram 服务和 OOM 保活。",

@@ -2,6 +2,7 @@ package tuning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -580,5 +581,130 @@ func TestMemorySwapPermissions(t *testing.T) {
 	}
 	if r, e := f.m.Status(); e != nil || r.Checks["swapfile"] != "drift" {
 		t.Fatal(r, e)
+	}
+}
+
+func TestMemoryKernelPending(t *testing.T) {
+	const xanmod = "7.3.8-x64v3-xanmod1"
+	const generic = "7.0.0-48-generic"
+	for _, tc := range []struct {
+		name, running, target, packages string
+		pending                         bool
+	}{
+		{"XanMod with distro symlink", xanmod, generic, "libc6", false},
+		{"newer generic ABI", generic, "7.0.0-100-generic", "", true},
+		{"package signal overrides flavor", xanmod, generic, "libc6\nlinux-image-7.0.0-48-generic\n", true},
+		{"older generic ABI", generic, "7.0.0-9-generic", "", false},
+		{"same kernel", generic, generic, "", false},
+		{"newer other flavor", generic, "7.3.0-50-lowlatency", "", false},
+		{"newer XanMod", xanmod, "7.3.9-x64v3-xanmod1", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := memoryFixture(t)
+			f.put("/proc/sys/kernel/osrelease", tc.running+"\n")
+			f.put("/run/reboot-required.pkgs", tc.packages)
+			image := "vmlinuz-" + tc.target
+			f.put("/boot/"+image, "")
+			for _, link := range []string{"/vmlinuz", "/boot/vmlinuz"} {
+				target := image
+				if link == "/vmlinuz" {
+					target = "boot/" + image
+				}
+				if err := os.Symlink(target, f.m.path(link)); err != nil {
+					t.Fatal(err)
+				}
+				r, err := f.m.Change(t.Context(), "apply", recommended(), true)
+				if err != nil || r.Pending != tc.pending || slices.Contains(r.Warnings, "reboot_first") != tc.pending || (r.Plan.Zram == 0) != tc.pending || r.Plan.Swap != 1024 {
+					t.Fatalf("%s: %+v, %v", link, r, err)
+				}
+				if err := os.Remove(f.m.path(link)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestMemoryKernelZramAvailability(t *testing.T) {
+	for _, tc := range []struct{ name, release, kind, reason string }{
+		{"XanMod", "7.3.8-x64v3-xanmod1", "xanmod", "ready"},
+		{"generic", "7.0.0-48-generic", "generic", "ready"},
+		{"custom", "6.12.9-custom", "other", "ready"},
+		{"missing module", "7.3.8-x64v3-xanmod1", "xanmod", "module_unavailable"},
+		{"disabled config", "7.0.0-48-generic", "generic", "module_unavailable"},
+		{"load rejected", "6.12.9-custom", "other", "module_load_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := memoryFixture(t)
+			f.put("/proc/sys/kernel/osrelease", tc.release)
+			if tc.reason != "ready" {
+				if e := os.RemoveAll(f.m.path(zsys)); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.Remove(f.m.path(zdev)); e != nil {
+					t.Fatal(e)
+				}
+				switch tc.name {
+				case "missing module":
+					f.fail = "modprobe"
+				case "disabled config":
+					f.put("/boot/config-"+tc.release, "# CONFIG_ZRAM is not set\n")
+				case "load rejected":
+					f.fail = "modprobe zram"
+				}
+			}
+			status, err := f.m.Status()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(status)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err = json.Unmarshal(data, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if fields["kernel_type"] != tc.kind || fields["zram_available"] != (tc.reason != "module_unavailable") || fields["zram_reason"] != status.ZramReason {
+				t.Fatal(string(data))
+			}
+			r, err := f.m.Change(t.Context(), "apply", recommended(), false)
+			if err != nil || r.ZramReason != tc.reason || r.Current.Swap != 1024 || r.ZramAvailable != (tc.reason == "ready") {
+				t.Fatal(r, err)
+			}
+			if tc.reason == "ready" {
+				if r.Current.Zram != 512 || r.Current.Swappiness != 60 {
+					t.Fatal(r)
+				}
+			} else if r.Current.Zram != 0 || r.Current.Swappiness != 10 || !slices.Contains(r.Warnings, tc.reason) || f.enabled[zunit] {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestMemoryXanModReapplyPreservesDisk(t *testing.T) {
+	f := memoryFixture(t)
+	f.put("/proc/sys/kernel/osrelease", "7.3.8-x64v3-xanmod1")
+	f.put("/boot/vmlinuz-7.0.0-48-generic", "")
+	if err := os.Symlink("vmlinuz-7.0.0-48-generic", f.m.path("/boot/vmlinuz")); err != nil {
+		t.Fatal(err)
+	}
+	disk := recommended()
+	disk.Preset = "disk"
+	if _, err := f.m.Change(t.Context(), "apply", disk, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.m.inode(swapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.log = nil
+	r, err := f.m.Change(t.Context(), "apply", recommended(), false)
+	if err != nil || r.Pending || r.Current.Zram != 512 || r.Current.Swappiness != 60 || !f.enabled[zunit] {
+		t.Fatal(r, err)
+	}
+	if after, err := f.m.inode(swapPath); err != nil || before != after || slices.Contains(f.log, "swapoff "+swapPath) {
+		t.Fatal(err, f.log)
 	}
 }

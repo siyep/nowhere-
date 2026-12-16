@@ -104,7 +104,7 @@ func contractSandboxInstall(t *testing.T, lang string) {
 	memoryStatus := f.command(adam, "tune", "memory", "status", "--json")
 	f.success(memoryStatus)
 	f.require(strings.Contains(memoryStatus.stdout, `"schema_version":1`) && strings.Contains(memoryStatus.stdout, `"checks":`), "missing memory schema")
-	for _, key := range []string{`"swaps":[`, `"zram_supported":`, `"is_container":true`, `"swap_priority_order":`, `"xanmod_zram_ready":`} {
+	for _, key := range []string{`"swaps":[`, `"kernel_type":`, `"zram_available":false`, `"zram_reason":"container"`, `"zram_supported":`, `"is_container":true`, `"swap_priority_order":`, `"xanmod_zram_ready":`} {
 		f.require(strings.Contains(memoryStatus.stdout, key), "missing memory field "+key)
 	}
 	if strings.Contains(memoryStatus.stdout, `"is_container":true`) {
