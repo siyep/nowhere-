@@ -129,11 +129,7 @@ func (m Manager) Daily(ctx context.Context) error {
 			m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
 		}
 	}
-	for _, row := range cert.ManagedStatus("", "/etc/nowhere", time.Now()) {
-		if row.Domain != "" {
-			_ = events.Emit(ctx, events.Event{Type: events.EventCertExpiring, Severity: events.Warning, Fingerprint: "acme:" + row.Domain, Recovery: row.RuntimeDays >= 14})
-		}
-	}
+	emitCertificateAlerts(ctx, cert.ManagedStatus("", "/etc/nowhere", time.Now()), events.Emit)
 	if err := CheckCertificates(ctx, m.Output, ""); err != nil {
 		m.log(ctx, "[daily] Certificate checks: "+err.Error())
 	}
@@ -165,4 +161,12 @@ func (m Manager) Daily(ctx context.Context) error {
 		m.refreshPin(ctx, notifier, c, oldPin)
 	}
 	return nil
+}
+
+func emitCertificateAlerts(ctx context.Context, rows []cert.CertStatus, emit func(context.Context, events.Event) error) {
+	for _, row := range rows {
+		if row.TLSMode == "2" && row.Domain != "" {
+			_ = emit(ctx, events.Event{Type: events.EventCertExpiring, Severity: events.Warning, Fingerprint: "acme:" + row.Domain, Recovery: row.RuntimeDays >= 14})
+		}
+	}
 }
