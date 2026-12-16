@@ -291,7 +291,7 @@ func (m maintenanceUI) menu() error {
 		state  func() (bool, error)
 	}
 	toggles := maintenance.Preferences
-	choices := make([]choice, 23)
+	choices := make([]choice, 24)
 	for n, index := range []int{1, 2, 3, 4, 5, 6, 7, 8, 18, 22} {
 		p := toggles[n]
 		choices[index] = choice{label: p.Label, action: func() error { return m.setting([]string{p.Name, "toggle"}) }, state: p.Enabled}
@@ -319,6 +319,7 @@ func (m maintenanceUI) menu() error {
 	choices[19] = choice{label: "告警通知设置（Telegram / Bark / Webhook）", action: m.notificationWizard,
 		state: func() (bool, error) { _, enabled, err := maintenance.NotificationStatus(); return enabled, err }}
 	choices[20] = choice{label: "导出多客户端配置（Mihomo / sing-box / Surge）", action: command("export")}
+	choices[23] = choice{label: "告警推送设置", action: m.events}
 	choices[21] = choice{label: "配置只读 GitHub Token（提升 API 限额）", action: func() error { return m.githubToken(nil) }}
 	for {
 		g := guide{m.out, m.ui, m.loc}
@@ -337,7 +338,7 @@ func (m maintenanceUI) menu() error {
 			fmt.Fprintf(m.out, "  %d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(m.out, "  0) "+m.loc.T("返回主菜单"))
-		answer, err := m.ui.Line(m.loc.T("请选择") + " [0-22]: ")
+		answer, err := m.ui.Line(m.loc.T("请选择") + " [0-23]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}

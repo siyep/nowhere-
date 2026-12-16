@@ -3392,3 +3392,10 @@ zram 不可用或已被占用，推荐方案改用磁盘交换空间。	zram is 
 zram 可用	zram available
 检测原因	Reason
 zram0 已被其他服务或进程占用。	zram0 is in use by another service or process.
+告警推送设置	Outbound alert settings
+仅主动推送，不监听端口。请从本机 0600 文件导入配置。	Outbound only. No listening port. Import a local configuration file with mode 0600.
+查看推送状态	Show alert status
+导入告警配置	Import alert settings
+本机告警 JSON 文件路径	Local alert JSON file path
+请检查配置文件内容和 0600 权限	Check the configuration and file mode 0600
+覆盖本机告警推送配置？	Replace the local alert settings?

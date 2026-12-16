@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	CoreVersion     = "9.4-core"
+	CoreVersion     = "9.5-core"
 	TargetNWVersion = "v3.6.1"
 )
 
@@ -148,6 +148,9 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	case "auto", "maint":
 		return handleMaintenanceSettings(append([]string{"menu"}, rest...), stdout, stderr, opts, loc)
 	case "notify":
+		if len(rest) > 0 && (rest[0] == "status" || rest[0] == "test" && slices.Contains(rest, "--json")) {
+			return eventCommand(rest, stdout)
+		}
 		return notificationMenu(opts, stdout, stderr, loc, rest)
 	case "snell-autoupdate":
 		return handleSnellAutoUpdate(stdout, stderr)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	events "github.com/siyep/nowhere-/core/internal/notify"
 	"io"
 	"os"
 	"path/filepath"
@@ -202,11 +203,14 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 				continue
 			}
 			var key string
+			stage := "archive"
 			e = privateArchive(func(w io.Writer) error { return fleet.Stream(v, nil, w, "fleet", "pack") }, func(f *os.File) error {
 				var err error
+				stage = "upload"
 				key, err = s.Upload(v.Name, f)
 				return err
 			})
+			_ = events.Emit(context.Background(), events.Event{NodeID: v.Name, Type: events.EventR2BackupFail, Severity: events.Critical, Fingerprint: "r2", Recovery: e == nil, Meta: map[string]string{"alias": v.Name, "stage": stage}})
 			if e != nil {
 				return e
 			}
