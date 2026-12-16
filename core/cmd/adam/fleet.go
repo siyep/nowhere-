@@ -20,7 +20,7 @@ import (
 )
 
 func fleetMenu(g guide) ([]string, error) {
-	op, e := g.choose("主节点管理及备份", "0", choice{"nodes", "节点清单管理"}, choice{"status", "节点状态"}, choice{"doctor", "节点诊断"}, choice{"upgrade", "先试点一台，再逐台升级，出错即停"}, choice{"storage", "异地备份（Cloudflare R2）"}, choice{"export", "离线聚合导出"}, choice{"restore", "恢复到指定节点"}, choice{"0", "返回"})
+	op, e := g.choose("主节点管理及备份", "0", choice{"nodes", "节点清单管理"}, choice{"status", "节点状态"}, choice{"doctor", "节点诊断"}, choice{"upgrade", "先试点一台，再逐台升级，出错即停"}, choice{"storage", "异地备份（Cloudflare R2）"}, choice{"export", "离线聚合导出"}, choice{"restore", "恢复到指定节点"}, choice{"audit", "节点漂移巡检"}, choice{"rollout", "核心灰度升级"}, choice{"relink", "预览或更新中转地址"}, choice{"render", "本机离线渲染四端配置"}, choice{"0", "返回"})
 	if e != nil {
 		return nil, e
 	}
@@ -45,6 +45,43 @@ func fleetMenu(g guide) ([]string, error) {
 		}
 	}
 	switch op {
+	case "audit":
+		ask("baseline", "期望基线文件（留空仅检查安全项）")
+		ask("nodes", "节点别名（逗号分隔，留空全部）")
+	case "rollout":
+		core, err := g.choose("核心灰度升级", "0", choice{"xray", "Xray"}, choice{"realm", "Realm"}, choice{"snell", "Snell"}, choice{"nowhere", "Nowhere"}, choice{"0", "返回"})
+		if err != nil || core == "0" {
+			return nil, err
+		}
+		args = []string{"upgrade", "--core", core, "--canary"}
+		ask("version", "目标版本（含版本号）")
+		ask("canary-node", "首台节点别名（留空使用第一台）")
+		if e != nil {
+			return nil, e
+		}
+		ok, err := g.confirm("先试点一台，验证通过后逐台升级？选择否仅预检。", false)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			args = append(args, "--dry-run")
+		}
+	case "relink":
+		ask("node", "节点名称")
+		ask("new-ip", "目标新公网 IP")
+		if e != nil {
+			return nil, e
+		}
+		ok, err := g.confirm("同步上游 Realm 并重导四端配置？选择否仅预览。", false)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			args = append(args, "--apply", "--re-export")
+		}
+	case "render":
+		args = append(args, "--all")
+		ask("out", "新的输出路径")
 	case "add", "edit", "remove", "objects", "restore":
 		ask("node", "节点名称")
 	case "backup":
@@ -94,6 +131,27 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		}
 		args = a
 		opts.AssumeYes = true
+		var code int
+		switch args[0] {
+		case "audit":
+			code = fleetOps(args, g.out, opts)
+		case "relink":
+			code = relinkCommand(args[1:], g.out, opts)
+		case "render":
+			code = renderCommand(args[1:], g.out)
+		case "upgrade":
+			if slices.Contains(args, "--core") {
+				code = fleetOps(args, g.out, opts)
+			} else {
+				break
+			}
+		}
+		if code != 0 {
+			return fmt.Errorf("%s (%d)", g.loc.T("请检查巡检或操作结果"), code)
+		}
+		if args[0] == "audit" || args[0] == "relink" || args[0] == "render" || slices.Contains(args, "--core") {
+			return nil
+		}
 	}
 	if len(args) == 0 {
 		return errors.New("adam fleet list|add|edit|remove|status|doctor|upgrade|backup|objects|download|restore|schedule|export")

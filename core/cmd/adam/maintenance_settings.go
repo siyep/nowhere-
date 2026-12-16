@@ -285,16 +285,16 @@ func (m maintenanceUI) menu() error {
 	if m.opts.NonInteractive || !m.ui.IsTerminal() {
 		return fmt.Errorf("maintenance menu requires a terminal")
 	}
-	type choice struct {
+	type menuAction struct {
 		label  string
 		action func() error
 		state  func() (bool, error)
 	}
 	toggles := maintenance.Preferences
-	choices := make([]choice, 24)
+	choices := make([]menuAction, 25)
 	for n, index := range []int{1, 2, 3, 4, 5, 6, 7, 8, 18, 22} {
 		p := toggles[n]
-		choices[index] = choice{label: p.Label, action: func() error { return m.setting([]string{p.Name, "toggle"}) }, state: p.Enabled}
+		choices[index] = menuAction{label: p.Label, action: func() error { return m.setting([]string{p.Name, "toggle"}) }, state: p.Enabled}
 	}
 	command := func(args ...string) func() error {
 		return func() error {
@@ -307,20 +307,37 @@ func (m maintenanceUI) menu() error {
 			return nil
 		}
 	}
-	choices[9] = choice{label: "立即执行一次维护与巡检", action: command("maintain", "run-now")}
-	choices[10] = choice{label: "查看维护记录", action: command("maintain-log")}
-	choices[11] = choice{label: "重装定时器（修复）", action: command("maintain", "timers", "install")}
-	choices[12] = choice{label: "移除全部定时器", action: command("maintain", "timers", "remove")}
-	choices[13] = choice{label: "备份全部配置（支持 AES-256-CBC 加密）", action: command("backup")}
-	choices[14] = choice{label: "恢复配置（从 .tgz 或 .tgz.enc 备份文件）", action: command("restore")}
-	choices[15] = choice{label: "一键诊断", action: command("doctor")}
-	choices[16] = choice{label: "清理日志（保留 200M）", action: command("log-cleanup")}
-	choices[17] = choice{label: "全局一键修复（全部组件 / 权限 / 证书 / 防火墙）", action: command("repair")}
-	choices[19] = choice{label: "告警通知设置（Telegram / Bark / Webhook）", action: m.notificationWizard,
+	choices[9] = menuAction{label: "立即执行一次维护与巡检", action: command("maintain", "run-now")}
+	choices[10] = menuAction{label: "查看维护记录", action: command("maintain-log")}
+	choices[11] = menuAction{label: "重装定时器（修复）", action: command("maintain", "timers", "install")}
+	choices[12] = menuAction{label: "移除全部定时器", action: command("maintain", "timers", "remove")}
+	choices[13] = menuAction{label: "备份全部配置（支持 AES-256-CBC 加密）", action: command("backup")}
+	choices[14] = menuAction{label: "恢复配置（从 .tgz 或 .tgz.enc 备份文件）", action: command("restore")}
+	choices[15] = menuAction{label: "一键诊断", action: command("doctor")}
+	choices[16] = menuAction{label: "清理日志（保留 200M）", action: command("log-cleanup")}
+	choices[17] = menuAction{label: "全局一键修复（全部组件 / 权限 / 证书 / 防火墙）", action: command("repair")}
+	choices[19] = menuAction{label: "告警通知设置（Telegram / Bark / Webhook）", action: m.notificationWizard,
 		state: func() (bool, error) { _, enabled, err := maintenance.NotificationStatus(); return enabled, err }}
-	choices[20] = choice{label: "导出多客户端配置（Mihomo / sing-box / Surge）", action: command("export")}
-	choices[23] = choice{label: "告警推送设置", action: m.events}
-	choices[21] = choice{label: "配置只读 GitHub Token（提升 API 限额）", action: func() error { return m.githubToken(nil) }}
+	choices[20] = menuAction{label: "导出多客户端配置（Mihomo / sing-box / Surge）", action: command("export")}
+	choices[24] = menuAction{label: "完整性基线", action: func() error {
+		g := guide{m.out, m.ui, m.loc}
+		op, e := g.choose("完整性基线", "verify", choice{"verify", "只读校验基线"}, choice{"init", "以当前可信状态建立基线"}, choice{"0", "返回"})
+		if e != nil || op == "0" {
+			return e
+		}
+		if op == "init" {
+			ok, e := g.confirm("确认当前文件和服务可信并覆盖基线？", false)
+			if e != nil || !ok {
+				return e
+			}
+		}
+		if integrityCommand([]string{op}, m.out) != 0 {
+			return fmt.Errorf("%s", m.loc.T("请检查巡检或操作结果"))
+		}
+		return nil
+	}}
+	choices[23] = menuAction{label: "告警推送设置", action: m.events}
+	choices[21] = menuAction{label: "配置只读 GitHub Token（提升 API 限额）", action: func() error { return m.githubToken(nil) }}
 	for {
 		g := guide{m.out, m.ui, m.loc}
 		g.menuHeading("自动维护（保活 / 自动更新）")
@@ -338,7 +355,7 @@ func (m maintenanceUI) menu() error {
 			fmt.Fprintf(m.out, "  %d) %s\n", i+1, label)
 		}
 		fmt.Fprintln(m.out, "  0) "+m.loc.T("返回主菜单"))
-		answer, err := m.ui.Line(m.loc.T("请选择") + " [0-23]: ")
+		answer, err := m.ui.Line(m.loc.T("请选择") + " [0-24]: ")
 		if err == io.EOF || answer == "0" {
 			return nil
 		}

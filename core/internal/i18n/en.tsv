@@ -3402,3 +3402,18 @@ zram0 已被其他服务或进程占用。	zram0 is in use by another service or
 恢复已完成。更新主控清单、同步上游 Realm 并重新导出四端配置？	Restore completed. Update the inventory and upstream Realm rules and regenerate all four profiles?
 完整性基线	Integrity baseline
 漂移巡检与中转联动	Drift audit and relay updates
+节点漂移巡检	Node drift audit
+核心灰度升级	Canary core upgrade
+预览或更新中转地址	Preview or update relay targets
+本机离线渲染四端配置	Render four local profiles offline
+期望基线文件（留空仅检查安全项）	Expected baseline file (blank for security checks only)
+节点别名（逗号分隔，留空全部）	Node aliases (comma-separated, blank for all)
+目标版本（含版本号）	Target release version
+首台节点别名（留空使用第一台）	Canary alias (blank for the first node)
+先试点一台，验证通过后逐台升级？选择否仅预检。	Upgrade the canary, verify it, then proceed one at a time? Choose No for preflight only.
+目标新公网 IP	New public IP
+同步上游 Realm 并重导四端配置？选择否仅预览。	Update upstream Realm and export all four profiles? Choose No to preview.
+请检查巡检或操作结果	Review the audit or operation result
+只读校验基线	Verify baseline without changes
+以当前可信状态建立基线	Create baseline from the current trusted state
+确认当前文件和服务可信并覆盖基线？	Trust the current files and services and overwrite the baseline?
