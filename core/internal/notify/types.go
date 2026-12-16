@@ -28,6 +28,7 @@ const (
 )
 
 type Event struct {
+	Force       bool              `json:"-"`
 	NodeID      string            `json:"node_id"`
 	Type        string            `json:"type"`
 	Fingerprint string            `json:"fingerprint"`

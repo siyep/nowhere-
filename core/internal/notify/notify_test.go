@@ -102,3 +102,19 @@ func TestChannels(t *testing.T) {
 		}
 	}
 }
+
+func TestForcedDelivery(t *testing.T) {
+	sender := new(fake)
+	c := Config{Node: "edge", Channels: []ChannelConfig{{Kind: "ok"}}}
+	p := t.TempDir() + "/state"
+	e := Event{Type: "canary", Severity: Critical, Fingerprint: "realm:rollback_failed"}
+	for _, force := range []bool{false, true, true, false} {
+		e.Force = force
+		if err := Dispatch(t.Context(), c, p, sender, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sender.events) != 3 {
+		t.Fatal(sender.events)
+	}
+}

@@ -62,8 +62,8 @@ func Dispatch(ctx context.Context, c Config, path string, s Sender, e Event) err
 	if e.Recovery && !exists {
 		return nil
 	}
-	test := e.Type == "test"
-	if !test && !e.Recovery && time.Since(r.Last) < time.Duration(c.Hours)*time.Hour {
+	bypass := e.Type == "test" || e.Force
+	if !bypass && !e.Recovery && time.Since(r.Last) < time.Duration(c.Hours)*time.Hour {
 		r.Suppressed++
 		records[key] = r
 		return save()
@@ -78,7 +78,7 @@ func Dispatch(ctx context.Context, c Config, path string, s Sender, e Event) err
 	if !sent {
 		return delivery
 	}
-	if test {
+	if bypass {
 		return nil
 	}
 	if e.Recovery {

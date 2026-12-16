@@ -97,7 +97,7 @@ adam fleet relink --node exit --new-ip 203.0.113.10 --json
 
 **Offline profiles and migration.** Choose a new directory. Use `--client surge|egern|mihomo|singbox` instead of `--all` for one file. A trusted local `--template` wraps `{{.Body}}` and may use `{{.Client}}` and `{{.Count}}`. Use `--override-addr host:port` locally or `--fragments DIR --inventory FILE` with private (0600) `DIR/<alias>/{surge,mihomo,singbox}.raw` from `adam export --format FORMAT --raw`. Egern uses Surge data. Only paths, counts and digests appear in JSON. The files contain credentials.
 
-Inventory `Via` describes client chains. Declare physical Realm edges separately in `<inventory>.relays.json` (0600), for example `[{"from":"edge","to":"exit","rule":"001","target_host":"exit.example.org","target_port":443,"protocol":"xray","send_proxy":false}]`. Use the actual rule ID and current target. Never enable PROXY for Snell. Review the preview before adding `--apply --re-export`. On restore with `--node` and `--new-ip`, confirm the relink or explicitly add `--relink` for automation. Verify SSH host keys first.
+Inventory `Via` describes client chains. Declare physical Realm edges separately in `<inventory>.relays.json` (0600), for example `[{"from":"edge","to":"exit","rule":"001","target_host":"exit.example.org","target_port":443,"protocol":"xray","send_proxy":false}]`. Use the actual rule ID and current target. Never enable PROXY for Snell. Review the preview before adding `--apply --yes --re-export`. On restore with `--node` and `--new-ip`, confirm the relink or explicitly add `--relink` for automation. Verify SSH host keys first.
 
 ### Core versions and fleet management
 

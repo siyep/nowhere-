@@ -97,7 +97,7 @@ adam fleet relink --node exit --new-ip 203.0.113.10 --json
 
 **离线导出与迁移。** 输出目录须为新目录。单端可用 `--client surge|egern|mihomo|singbox` 替代 `--all`。可信本机模板 `--template` 必须保留 `{{.Body}}`，可使用 `{{.Client}}` 和 `{{.Count}}`。本机可用 `--override-addr host:port`，多机离线用 `--fragments DIR --inventory FILE`，将各机 `adam export --format FORMAT --raw` 结果保存为 `DIR/<别名>/{surge,mihomo,singbox}.raw`，权限 0600。Egern 复用 Surge 数据。JSON 仅返回路径、数量与摘要，成品含凭证，请妥善保管。
 
-清单的 `Via` 描述客户端链路。实际 Realm 中转边另存于 `<清单路径>.relays.json`（0600），例如 `[{"from":"edge","to":"exit","rule":"001","target_host":"exit.example.org","target_port":443,"protocol":"xray","send_proxy":false}]`。填写真实规则 ID 和当前目标，Snell 禁开 PROXY。预览确认后再加 `--apply --re-export`。恢复时指定 `--node` 和 `--new-ip` 后确认联动，自动化可显式加 `--relink`。先核实 SSH 主机密钥。
+清单的 `Via` 描述客户端链路。实际 Realm 中转边另存于 `<清单路径>.relays.json`（0600），例如 `[{"from":"edge","to":"exit","rule":"001","target_host":"exit.example.org","target_port":443,"protocol":"xray","send_proxy":false}]`。填写真实规则 ID 和当前目标，Snell 禁开 PROXY。预览确认后再加 `--apply --yes --re-export`。恢复时指定 `--node` 和 `--new-ip` 后确认联动，自动化可显式加 `--relink`。先核实 SSH 主机密钥。
 
 ### 核心版本与主节点管理
 

@@ -38,3 +38,22 @@ func TestRenderCLIPrivate(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestRelinkRequiresYes(t *testing.T) {
+	p := t.TempDir() + "/fleet.json"
+	ns := fleet.Nodes{{Name: "exit", Host: "exit.example.org", Port: 60000, User: "root", Identity: "/tmp/id"}}
+	if err := ns.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"fleet", "relink", "--inventory", p, "--node", "exit", "--new-ip", "203.0.113.11", "--apply"}
+	var out bytes.Buffer
+	if code := run(args, &out, &out); code != 2 {
+		t.Fatal(code)
+	}
+	if got, e := fleet.Load(p); e != nil || got[0] != ns[0] {
+		t.Fatal(got, e)
+	}
+	if code := run(append(args, "--yes"), &out, &out); code != 0 {
+		t.Fatal(code, out.String())
+	}
+}

@@ -175,7 +175,7 @@ func fleetOps(args []string, out io.Writer, opts cliOpts) int {
 	for _, s := range report.Steps {
 		if s.Status == "rollback_failed" || *alerts && s.Status == "rolled_back" {
 			c, err := notify.Load(notify.ConfigPath)
-			if err != nil || notify.Dispatch(context.Background(), c, notify.StatePath, notify.HTTP{}, notify.Event{Type: "canary", NodeID: s.Node, Fingerprint: o.Core + ":" + s.Status, Severity: notify.Critical}) != nil {
+			if err != nil || notify.Dispatch(context.Background(), c, notify.StatePath, notify.HTTP{}, notify.Event{Type: "canary", Force: s.Status == "rollback_failed", NodeID: s.Node, Fingerprint: o.Core + ":" + s.Status, Severity: notify.Critical}) != nil {
 				report.AlertFailed = true
 			}
 		}

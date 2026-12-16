@@ -48,7 +48,7 @@ func relinkCommand(args []string, out io.Writer, opts cliOpts) int {
 	render := fs.Bool("re-export", false, "")
 	dest := fs.String("out", "", "")
 	fs.Bool("json", false, "")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || *node == "" || *render && !*apply {
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *node == "" || *apply && !opts.AssumeYes || *render && !*apply {
 		return 2
 	}
 	if _, e := migrationIP(*ip); e != nil {
@@ -172,6 +172,7 @@ func afterRestore(g guide, opts cliOpts, inv, node, ip string, apply bool) error
 	if !apply {
 		return nil
 	}
+	opts.AssumeYes = true
 	if relinkCommand([]string{"--inventory", inv, "--node", node, "--new-ip", ip, "--apply", "--re-export"}, g.out, opts) != 0 {
 		return errors.New("restore completed, verify relay and profile state")
 	}
