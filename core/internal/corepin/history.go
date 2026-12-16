@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"io"
 	"os"
 	"os/exec"
@@ -65,25 +66,16 @@ func Check(data []byte, want string) error {
 // hash. Call before version probes and again at the activation boundary.
 func Verify(ctx context.Context, name, path string) error {
 	want, strict := Digest(ctx)
-	if !strict || want == "" && name != "snell" {
+	if name == "snell" && want == "" {
+		want = integrity.SnellLock()
+		if strict && want == "" {
+			return errors.New("trusted Snell SHA-256 required")
+		}
+	}
+	if want == "" {
 		return nil
 	}
-	if len(want) != 64 {
-		return errors.New("missing or invalid SHA-256")
-	}
-	f, e := os.Open(path)
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, e = io.Copy(h, f); e != nil {
-		return e
-	}
-	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), want) {
-		return errors.New("SHA-256 mismatch")
-	}
-	return nil
+	return integrity.VerifyChecksumFile(path, want)
 }
 func copyTree(src, dst string) error {
 	st, e := os.Lstat(src)
@@ -269,7 +261,7 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 		if err := os.Rename(prior, fmt.Sprintf("%s/g-%d", p.Root, time.Now().UnixNano())); err != nil {
 			return err
 		}
-		return errors.Join(os.RemoveAll(dir), p.prune())
+		return errors.Join(os.RemoveAll(dir), p.prune(), integrity.UpdateBinaryDigest(p.Bin))
 	}
 	var recovery error
 	for i := done - 1; i >= 0; i-- {

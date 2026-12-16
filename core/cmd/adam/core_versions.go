@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
 	"github.com/siyep/nowhere-/core/internal/execx"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"github.com/siyep/nowhere-/core/internal/lock"
 	"github.com/siyep/nowhere-/core/internal/netdl"
 	"github.com/siyep/nowhere-/core/internal/nowhere"
@@ -16,6 +17,7 @@ import (
 	"github.com/siyep/nowhere-/core/internal/snell"
 	"github.com/siyep/nowhere-/core/internal/xray"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +71,7 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 	name := args[1]
 	p := corepin.Paths(name)
 	fs := flag.NewFlagSet("core", flag.ContinueOnError)
+	since := fs.String("since", "", "prior generation")
 	tag := fs.String("tag", "", "release")
 	sha := fs.String("sha256", "", "Snell ELF digest")
 	index := fs.Int("index", 1, "generation")
@@ -100,6 +103,12 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 		}
 		return p.Pin("")
 	case "rollback":
+		if *since != "" {
+			l := p.List()
+			if len(l) == 0 || filepath.Base(l[0]) == *since {
+				return errors.New("no new rollback generation")
+			}
+		}
 		path := "/run/adam-maintain.lock"
 		if name == "xray" {
 			path = "/run/adam-xray-config.lock"
@@ -146,6 +155,9 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 	}
 }
 func installCore(ctx context.Context, ctl service.Controller, exe, name, tag, sha, host string) error {
+	if name == "snell" && sha == "" {
+		sha = integrity.SnellLock()
+	}
 	ctx = corepin.Strict(ctx, sha)
 	var version string
 	var e error

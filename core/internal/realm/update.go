@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"io"
 	"os"
 	"path/filepath"
@@ -134,7 +135,7 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 	}); err != nil {
 		return "", err
 	}
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(binary)
 }
 
 func releaseArchitecture() (string, error) {

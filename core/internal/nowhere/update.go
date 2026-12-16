@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -153,7 +154,7 @@ func AutoUpdate(ctx context.Context, control service.Controller) (string, error)
 		return "", err
 	}
 	committed = true
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(binary)
 }
 
 func currentRole() string {

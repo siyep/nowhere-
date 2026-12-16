@@ -57,6 +57,10 @@ type Certificate struct {
 	Days    int    `json:"days_left"`
 }
 type Report struct {
+	MinDays   *int  `json:"cert_min_days_left"`
+	Integrity *bool `json:"integrity_ok"`
+	Issues    int   `json:"integrity_issues"`
+
 	Memory          map[string]string        `json:"memory,omitempty"`
 	Certificates    []Certificate            `json:"certificates"`
 	ExitIPs         []string                 `json:"exit_ips,omitempty"`
@@ -195,6 +199,7 @@ func Collect(opts Options) Report {
 	if opts.InspectListeners {
 		report.Listeners = managedListeners(prefix)
 	}
+	report.audit(prefix)
 	return report
 }
 

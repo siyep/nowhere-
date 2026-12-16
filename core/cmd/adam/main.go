@@ -99,11 +99,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 	if (action == "status" || action == "zt") && (slices.Contains(rest, "--json") || slices.Contains(rest, "-j")) {
 		rep := doctor.Collect(doctor.Options{CoreVersion: CoreVersion, RootPrefix: os.Getenv("ADAM_ROOT_PREFIX")})
 		if json.NewEncoder(stdout).Encode(struct {
+			MinDays      *int                  `json:"cert_min_days_left"`
 			Schema       int                   `json:"schema_version"`
 			Version      string                `json:"script_version"`
 			Certificates []doctor.Certificate  `json:"certificates"`
 			Services     doctor.ServicesReport `json:"services"`
-		}{rep.SchemaVersion, CoreVersion, rep.Certificates, rep.Services}) != nil {
+		}{rep.MinDays, rep.SchemaVersion, CoreVersion, rep.Certificates, rep.Services}) != nil {
 			return 1
 		}
 		return 0
@@ -124,7 +125,14 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 
 	case "menu":
 		return topMenu(opts, langFile, loc, stdout, stderr)
+	case "integrity":
+		return integrityCommand(rest, stdout)
 	case "fleet":
+		if len(rest) > 0 && (rest[0] == "audit" || rest[0] == "upgrade" && slices.ContainsFunc(rest, func(a string) bool {
+			return a == "--core" || strings.HasPrefix(a, "--core=") || a == "--version" || a == "--json" || a == "--dry-run" || a == "--canary-node"
+		})) {
+			return fleetOps(rest, stdout, opts)
+		}
 		if err := fleetCommand(guide{stdout, opts.prompter(stderr), loc}, opts, rest); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -205,6 +213,12 @@ func dispatch(opts cliOpts, langFile string, loc i18n.Localizer, stdout, stderr 
 			InspectListeners: !asJSON,
 		})
 		if os.Getenv("ADAM_ROOT_PREFIX") == "" {
+			if slices.Contains(rest, "--smoke") {
+				if !asJSON {
+					return 2
+				}
+				return output(stdout, rep.Smoke(), 0)
+			}
 			rep.CheckNetwork(slices.Contains(rest, "--nearby"))
 		}
 		if asJSON {

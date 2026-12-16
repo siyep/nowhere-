@@ -251,6 +251,7 @@ func runMaintenanceJob(action string, stdout, stderr io.Writer, loc *i18n.Locali
 		err = manager.Watchdog(ctx)
 	case "maintain":
 		err = manager.Daily(ctx)
+		dailyAudit()
 
 	case "repair":
 		err = manager.Repair(ctx, "")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"strings"
 	"time"
@@ -140,7 +141,7 @@ func Rollback(ctx context.Context, ctl service.Controller) (string, error) {
 		return "", errors.Join(err, saved.restore())
 	}
 	if ctl.Init == "none" {
-		return prior, nil
+		return prior, integrity.UpdateBinaryDigest(binary)
 	}
 	running := ctl.Control(ctx, "is-active", "nowhere") == nil
 	if running {
@@ -158,7 +159,7 @@ func Rollback(ctx context.Context, ctl service.Controller) (string, error) {
 		}
 		refreshPin(ctx, ctl)
 	}
-	return prior, nil
+	return prior, integrity.UpdateBinaryDigest(binary)
 }
 
 func PublicHost(ctx context.Context, values map[string]string) string {

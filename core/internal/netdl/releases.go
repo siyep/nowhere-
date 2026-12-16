@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"io"
 	"os"
 	"path"
@@ -95,6 +96,11 @@ func (c *Client) FetchBinary(ctx context.Context, r Release, spec BinaryAsset, d
 	source := filepath.Join(dir, spec.Name)
 	if err := c.Download(ctx, asset.URL, source, digest, limit); err != nil {
 		return "", err
+	}
+	if sum := strings.TrimPrefix(strings.ToLower(digest), "sha256:"); len(sum) == 64 {
+		if err := integrity.VerifyChecksumFile(source, sum); err != nil {
+			return "", err
+		}
 	}
 	binary := source
 	if spec.Member != "" {
