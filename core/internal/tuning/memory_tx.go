@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -88,11 +89,31 @@ func (m Memory) changeLocked(ctx context.Context, action string, o MemoryOptions
 		}
 	}
 	t := memTx{Memory: m, ctx: ctx, state: s, force: o.Force}
+	// A dry-run cannot detect load failures such as a rejected module signature.
+	// Resolve the device before disk or kernel settings change.
+	if action == "apply" && r.Plan.Zram > 0 && s.Plan.Zram == 0 {
+		if err := t.ensureZramDevice(); err != nil {
+			if ctx.Err() != nil || o.Preset == "zram" || o.ExplicitZram || r.Plan.Swap+r.DiskExisting == 0 {
+				return r, err
+			}
+			r.Plan.Zram = 0
+			r.Plan.Algorithm = ""
+			if o.Swappiness < 0 {
+				r.Plan.Swappiness = 10
+			}
+			r.Warnings = append(r.Warnings, "module_load_failed")
+		}
+	}
 	if e = t.finish(t.apply(&r, fs, o.Replace, action == "remove")); e != nil {
 		return r, e
 	}
 	result, e := m.Status()
 	result.Warnings = r.Warnings
+	if e == nil && slices.Contains(r.Warnings, "module_load_failed") {
+		result.ZramAvailable = false
+		result.ZramReason = "module_load_failed"
+		result.Checks["xanmod_zram_ready"] = "drift"
+	}
 	return result, e
 }
 func (t *memTx) apply(r *MemoryReport, fs string, replace, remove bool) error {
