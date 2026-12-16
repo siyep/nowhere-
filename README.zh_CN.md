@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS 一键管理脚本（v9.4）
+# Adam VPS 一键管理脚本（v9.5）
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.4](https://img.shields.io/badge/release-v9.4-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
+[![Release v9.5](https://img.shields.io/badge/release-v9.5-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.5)
 
 Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令行子命令和声明式 `adam apply`。它可安装、加固并维护 **Nowhere v3.6.1（NW3）**、**Snell v6**、**Xray（SS2022 / VLESS REALITY / XHTTP / dokodemo-door）**、**Realm 端口转发**、**域名反代（Caddy / Cloudflare Tunnel）**，并集成统一证书/端口/服务注册中心、UFW / `firewalld` 防火墙、Fail2ban、系统网络调优、加密备份恢复、告警推送、多客户端导出与两段式自愈维护。
 
@@ -17,7 +17,7 @@ Adam 是面向 Linux VPS 的静态 Go 管理工具，提供交互菜单、命令
 
 ## 快速开始与升级
 
-### 安装 v9.4
+### 安装 v9.5
 
 请以 `root` 身份在 Bash 中运行以下命令。安装脚本会自动识别系统架构，并用预置的 SHA-256 校验值验证下载的引导程序。
 
@@ -30,13 +30,13 @@ bash <(curl -fsSL https://raw.githubusercontent.com/siyep/nowhere-/main/nowhere-
 <details>
 <summary>按架构手动下载</summary>
 
-请在新目录中运行以下示例。对于 64 位 ARM、32 位 x86 或 ARMv7，将所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.4 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.4)
+请在新目录中运行以下示例。对于 64 位 ARM、32 位 x86 或 ARMv7，将所有 `amd64` 分别替换为 `arm64`、`386` 或 `arm`。 [v9.5 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.5)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.4/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.5/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.5/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.4
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.5
 ```
 
 </details>
@@ -51,7 +51,7 @@ sudo adam menu
 
 ### 从 v8.9 / v9.0 升级
 
-在已安装 v9.0 的主机上直接运行 `sudo adam update-script` 即可原地升级 `adam-core`（自动保留旧版二进制用于回滚）。在已安装 v8.9 的主机上运行 `sudo adam update-script`，然后运行 `sudo adam menu`——过渡脚本会在首次使用时安装经过校验的 v9.4 Go 二进制，再将命令交给 Go 管理器。升级会沿用现有服务标识与配置路径。 [ADR-001](docs/adr-single-binary-core.md)
+在已安装 v9.0 的主机上直接运行 `sudo adam update-script` 即可原地升级 `adam-core`（自动保留旧版二进制用于回滚）。在已安装 v8.9 的主机上运行 `sudo adam update-script`，然后运行 `sudo adam menu`——过渡脚本会在首次使用时安装经过校验的 v9.5 Go 二进制，再将命令交给 Go 管理器。升级会沿用现有服务标识与配置路径。 [ADR-001](docs/adr-single-binary-core.md)
 
 原有的 v8.9 安装器及校验文件可从旧版发行页下载。 [v8.9 发行版](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -73,7 +73,33 @@ XanMod 内核仅支持 `x86_64` 且不能在 LXC / OpenVZ 等容器类虚拟化�
 
 ---
 
-## v9.4 更新内容
+## v9.5 更新内容
+
+**单向告警。** 在自动维护菜单选 23，从本机权限为 `0600` 的文件导入到 `/etc/adam/notify.json`。以下地址仅作示例。
+```json
+{"node_id":"edge","cooldown_hours":12,"channels":[{"kind":"webhook","url":"https://example.org/alerts"}]}
+```
+节点填别名。Telegram 填 `token` 和 `chat`，Bark 填 HTTPS 推送地址，ntfy 和 webhook 填 HTTPS 地址，可选 Bearer 令牌。凭证只存本机，不开放监听端口。自愈反复重启、证书续签失败或剩余不足 14 天、备份失败和巡检异常共用推送通道。冷却 6–24 小时，默认 12 小时。恢复通知附带抑制次数，测试不受冷却限制。状态文件 `/var/lib/adam/notify-state.json` 权限为 0600。
+
+```text
+adam notify status --json
+adam notify test --json
+adam integrity init --json
+adam integrity verify --notify --json
+adam doctor --smoke --json
+adam fleet audit --baseline /etc/adam/fleet-baseline.json --nodes edge,exit --notify --json
+adam fleet upgrade --core realm --version v2.9.7 --canary --canary-node edge --dry-run --json
+adam export render --all --out ./profiles-new --json
+adam fleet relink --node exit --new-ip 203.0.113.10 --json
+```
+
+**完整性与灰度。** 仅在可信机器上初始化。自动维护菜单 24 将 SHA-256 摘要及服务、cron、容器白名单保存到 `/var/lib/adam/integrity.json`，重新初始化会接受当前状态。校验只读。每台 Snell 目标机的 `/etc/adam/snell.sha256` 应填写可信的解压后可执行文件摘要，权限 0600。每日维护在已有基线和节点清单时执行巡检。可选的节点期望基线（0600）示例为 `{"versions":{"realm":"v2.9.7"},"zram":true,"realm_udp_timeout":60}`。先预演，再将 `--dry-run` 换成 `--yes` 执行，加 `--canary-only` 可只做试点。逐台验证完整性、版本和监听端口，失败即停。退出码 1 表示运行或 SSH 错误，2 为参数或权限错误，10 为漂移，11 为完整性异常，12 为回滚验证成功，13 为回滚失败。遇到 13 请检查 `alert_failed` 并立即人工介入。
+
+**离线导出与迁移。** 输出目录须为新目录。单端可用 `--client surge|egern|mihomo|singbox` 替代 `--all`。可信本机模板 `--template` 必须保留 `{{.Body}}`，可使用 `{{.Client}}` 和 `{{.Count}}`。本机可用 `--override-addr host:port`，多机离线用 `--fragments DIR --inventory FILE`，将各机 `adam export --format FORMAT --raw` 结果保存为 `DIR/<别名>/{surge,mihomo,singbox}.raw`，权限 0600。Egern 复用 Surge 数据。JSON 仅返回路径、数量与摘要，成品含凭证，请妥善保管。
+
+清单的 `Via` 描述客户端链路。实际 Realm 中转边另存于 `<清单路径>.relays.json`（0600），例如 `[{"from":"edge","to":"exit","rule":"001","target_host":"exit.example.org","target_port":443,"protocol":"xray","send_proxy":false}]`。填写真实规则 ID 和当前目标，Snell 禁开 PROXY。预览确认后再加 `--apply --yes --re-export`。恢复时指定 `--node` 和 `--new-ip` 后确认联动，自动化可显式加 `--relink`。先核实 SSH 主机密钥。
+
+### 核心版本与主节点管理
 
 **12）核心版本管理** 支持 Xray、Realm、Snell 和 Nowhere。示例为 `adam core set xray --tag v26.11.9`、`adam core list xray`、`adam core rollback xray --index 1`（或 2）、`adam core unlock xray`。Nowhere 须先配置角色。Snell 须用 `--sha256` 提供解压后可执行文件的可信摘要。锁定后跳过自动升级。Xray 使用候选核心测试现有配置，其他核心在独立 Linux 网络命名空间内短暂试运行，无法隔离时中止替换。请保护 `/var/lib/adam/core-history`，其中保存二进制、配置、凭证和 Xray 地理数据。
 

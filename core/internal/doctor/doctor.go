@@ -57,6 +57,10 @@ type Certificate struct {
 	Days    int    `json:"days_left"`
 }
 type Report struct {
+	MinDays   *int  `json:"cert_min_days_left"`
+	Integrity *bool `json:"integrity_ok"`
+	Issues    int   `json:"integrity_issues"`
+
 	Memory          map[string]string        `json:"memory,omitempty"`
 	Certificates    []Certificate            `json:"certificates"`
 	ExitIPs         []string                 `json:"exit_ips,omitempty"`
@@ -195,6 +199,7 @@ func Collect(opts Options) Report {
 	if opts.InspectListeners {
 		report.Listeners = managedListeners(prefix)
 	}
+	report.audit(prefix)
 	return report
 }
 
@@ -273,6 +278,8 @@ func permissionIssues(rooted func(string) string, initBackend string) []string {
 		path string
 		mode os.FileMode
 	}{
+		{"/etc/adam/notify.json", 0600}, {"/var/lib/adam/notify-state.json", 0600},
+		{"/var/lib/adam/integrity.json", 0600}, {"/etc/adam/snell.sha256", 0600}, {"/etc/adam/fleet-baseline.json", 0600},
 		{"/var/lib/adam/memory-state.json", 0600}, {"/swapfile.adam", 0600}, {"/var/lib/adam/memory-backups", os.ModeDir | 0700},
 	} {
 		path := rooted(item.path)

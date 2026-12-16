@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -123,7 +124,7 @@ func Install(ctx context.Context, control service.Controller, tunnel bool, tag, 
 		}
 		return "", err
 	}
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(target.binary)
 }
 
 func executable(path string) bool {

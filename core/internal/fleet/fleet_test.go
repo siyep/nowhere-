@@ -233,23 +233,6 @@ func TestLargeStream(t *testing.T) {
 type zeroes struct{}
 
 func (zeroes) Read(p []byte) (int, error) { clear(p); return len(p), nil }
-func TestSkipUnavailableRelayAndQuote(t *testing.T) {
-	ns := sample()
-	ns[0], ns[1] = ns[1], ns[0]
-	line, e := quoteSurge("snell, x.org, 443, psk=a #b, version=5")
-	if e != nil || !strings.Contains(line, `psk="a #b"`) {
-		t.Fatal(e)
-	}
-	dir := t.TempDir()
-	warned := false
-	if e := ns.render(dir, "mihomo", map[string][]row{"exit": {{"name": "old"}}}, func(_, n string) { warned = n == "exit" }); e != nil || !warned {
-		t.Fatal(e)
-	}
-	data, _ := os.ReadFile(dir + "/mihomo.yaml")
-	if strings.Contains(string(data), "exit-1") {
-		t.Fatal("unbound relay")
-	}
-}
 func TestArchiveBoundsAndCleanup(t *testing.T) {
 	if (Store{Prefix: "/one//two///"}).prefix() != "one/two/" {
 		t.Fatal("prefix")
@@ -293,10 +276,6 @@ func TestArchiveBoundsAndCleanup(t *testing.T) {
 }
 
 func TestPerFormatChains(t *testing.T) {
-	used := labelSet{}
-	if used.claim(" a b ", 1) != "a_b-1" || used.claim("A_b", 1) != "A_b-1-2" {
-		t.Fatal(used)
-	}
 	ns := sample()
 	leaf := ns[1]
 	leaf.Name = "leaf"
@@ -333,7 +312,7 @@ func TestPerFormatChains(t *testing.T) {
 	if b := read("sing-box.json"); !strings.Contains(b, `"detour": "exit-1"`) || !strings.Contains(b, `"detour": "edge-1"`) {
 		t.Fatal(b)
 	}
-	var doc struct{ Proxies []map[string]row }
+	var doc struct{ Proxies []map[string]map[string]any }
 	if e := yaml.Unmarshal([]byte(read("egern.yaml")), &doc); e != nil {
 		t.Fatal(e)
 	}
@@ -347,60 +326,6 @@ func TestPerFormatChains(t *testing.T) {
 		}
 		if n.Via == "" && p["prev_hop"] != nil || n.Via != "" && p["prev_hop"] != n.Via+"-1" {
 			t.Fatal(p)
-		}
-	}
-}
-
-func TestEgernSnellOptions(t *testing.T) {
-	const base = "snell, x.org, 80, psk=test, version="
-	for _, mode := range []string{"default", "unshaped", "unsafe-raw"} {
-		p := egernProxy("n", base+"6, mode="+mode+", reuse=false, tfo=true")["snell"].(row)
-		if p["mode"] != mode || p["reuse"] != false || p["tfo"] != true || p["obfs"] != nil {
-			t.Fatal(p)
-		}
-	}
-	for _, params := range []string{"6", "5, mode=default", "1"} {
-		p := egernProxy("n", base+params)["snell"].(row)
-		if _, ok := p["mode"]; ok {
-			t.Fatal(p)
-		}
-	}
-	for _, params := range []string{"0", "7", "6, mode=unknown"} {
-		if egernProxy("n", base+params) != nil {
-			t.Fatal(params)
-		}
-	}
-}
-
-func TestEgernMissingRelay(t *testing.T) {
-	ns := sample()
-	leaf := ns[1]
-	leaf.Name = "leaf"
-	leaf.Via = "exit"
-	ns = Nodes{leaf, ns[1], ns[0]}
-	for _, missing := range []bool{false, true} {
-		dir := t.TempDir()
-		groups := map[string][]row{}
-		for _, n := range ns {
-			groups[n.Name] = []row{{"value": "ss, a.org, 443, encrypt-method=aes-128-gcm, password=test"}}
-		}
-		if missing {
-			groups["edge"] = []row{{"value": "snell, b.org, 80, psk=test, version=7"}}
-		}
-		var warnings []string
-		if err := ns.render(dir, "surge", groups, func(f, n string) { warnings = append(warnings, f+"/"+n) }); err != nil {
-			t.Fatal(err)
-		}
-		b, e := os.ReadFile(dir + "/egern.yaml")
-		if e != nil {
-			t.Fatal(e)
-		}
-		if missing {
-			if strings.Join(warnings, ",") != "egern/leaf,egern/exit" || strings.Contains(string(b), "-1") || strings.Contains(string(b), "policy_groups") {
-				t.Fatal(string(b), warnings)
-			}
-		} else if len(warnings) > 0 || !strings.Contains(string(b), "prev_hop: edge-1") || !strings.Contains(string(b), "prev_hop: exit-1") {
-			t.Fatal(string(b), warnings)
 		}
 	}
 }

@@ -1,0 +1,7 @@
+[Proxy]
+edge-1 = snell, example.org, 443, psk=fixture, version=6, mode=default, category=edge
+exit-1 = snell, example.org, 443, psk=fixture, version=6, mode=default, underlying-proxy=edge-1, category=exit
+[Proxy Group]
+Fleet = select, edge-1, exit-1
+[Rule]
+FINAL,Fleet

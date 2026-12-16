@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"maps"
 	"os"
 	"os/exec"
@@ -368,6 +369,9 @@ func InstallLocked(ctx context.Context, ctl service.Controller, options InstallO
 		if err := syncPorts(ctx, ctl); err != nil && ctl.Runner.Err != nil {
 			fmt.Fprintln(ctl.Runner.Err, err)
 		}
+	}
+	if candidate != "" {
+		return version, integrity.UpdateBinaryDigest(binary)
 	}
 	return version, nil
 }

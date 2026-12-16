@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -281,7 +282,7 @@ func install(ctx context.Context, ctl service.Controller, options InstallOptions
 	if existing && shouldRun {
 		ctl.Report("现有节点已随新内核重启")
 	}
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(binary)
 }
 
 func newestRelease(ctx context.Context, client *netdl.Client, stable bool) (netdl.Release, error) {

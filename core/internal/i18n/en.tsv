@@ -2141,7 +2141,7 @@ Webhook 通知已保存（0600 权限）	Webhook notification saved (mode 0600)
 加密备份已保存：	Encrypted backup saved: 
 发送测试通知	Send test notification
 告警推送已切换为:	Alert notifications toggled to:
-告警通知设置（Telegram / Bark / Webhook）	Alert notifications (Telegram / Bark / Webhook)
+旧版告警设置（notify.env）	Legacy alerts (notify.env)
 地址必须以 https:// 开头	URL must start with https://
 备份全部配置（支持 AES-256-CBC 加密）	Backup all configs (optional AES-256-CBC encryption)
 备份加密失败	Backup encryption failed
@@ -3392,3 +3392,29 @@ zram 不可用或已被占用，推荐方案改用磁盘交换空间。	zram is 
 zram 可用	zram available
 检测原因	Reason
 zram0 已被其他服务或进程占用。	zram0 is in use by another service or process.
+告警推送设置	Outbound alert settings
+仅主动推送，不监听端口。请从本机 0600 文件导入配置。	Outbound only. No listening port. Import a local configuration file with mode 0600.
+查看推送状态	Show alert status
+导入告警配置	Import alert settings
+本机告警 JSON 文件路径	Local alert JSON file path
+请检查配置文件内容和 0600 权限	Check the configuration and file mode 0600
+覆盖本机告警推送配置？	Replace the local alert settings?
+恢复已完成。更新主控清单、同步上游 Realm 并重新导出四端配置？	Restore completed. Update the inventory and upstream Realm rules and regenerate all four profiles?
+完整性基线	Integrity baseline
+漂移巡检与中转联动	Drift audit and relay updates
+节点漂移巡检	Node drift audit
+核心灰度升级	Canary core upgrade
+预览或更新中转地址	Preview or update relay targets
+本机离线渲染四端配置	Render four local profiles offline
+期望基线文件（留空仅检查安全项）	Expected baseline file (blank for security checks only)
+节点别名（逗号分隔，留空全部）	Node aliases (comma-separated, blank for all)
+目标版本（含版本号）	Target release version
+首台节点别名（留空使用第一台）	Canary alias (blank for the first node)
+先试点一台，验证通过后逐台升级？选择否仅预检。	Upgrade the canary, verify it, then proceed one at a time? Choose No for preflight only.
+目标新公网 IP	New public IP
+同步上游 Realm 并重导四端配置？选择否仅预览。	Update upstream Realm and export all four profiles? Choose No to preview.
+请检查巡检或操作结果	Review the audit or operation result
+只读校验基线	Verify baseline without changes
+以当前可信状态建立基线	Create baseline from the current trusted state
+确认当前文件和服务可信并覆盖基线？	Trust the current files and services and overwrite the baseline?
+告警推送设置（事件推送 / notify.json）	Outbound alert settings (events / notify.json)

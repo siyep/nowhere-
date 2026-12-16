@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	events "github.com/siyep/nowhere-/core/internal/notify"
 	"github.com/siyep/nowhere-/core/internal/nowhere/probe"
 	"io"
 	"os"
@@ -147,7 +148,10 @@ func (m Manager) Watchdog(ctx context.Context) error {
 			continue
 		}
 		checked++
+		event := events.Event{Type: events.EventSelfHealLoop, Severity: events.Warning, Fingerprint: c.Unit}
 		if c.healthy(ctx, m.Control) == nil {
+			event.Recovery = true
+			_ = events.Emit(ctx, event)
 			continue
 		}
 		unhealthy = true
@@ -170,6 +174,9 @@ func (m Manager) Watchdog(ctx context.Context) error {
 					continue
 				}
 			}
+		}
+		if !normal {
+			_ = events.Emit(ctx, event)
 		}
 		healKey := c.Unit
 		if c.Name == "snell" {

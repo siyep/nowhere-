@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	events "github.com/siyep/nowhere-/core/internal/notify"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 )
 
 func fleetMenu(g guide) ([]string, error) {
-	op, e := g.choose("主节点管理及备份", "0", choice{"nodes", "节点清单管理"}, choice{"status", "节点状态"}, choice{"doctor", "节点诊断"}, choice{"upgrade", "先试点一台，再逐台升级，出错即停"}, choice{"storage", "异地备份（Cloudflare R2）"}, choice{"export", "离线聚合导出"}, choice{"restore", "恢复到指定节点"}, choice{"0", "返回"})
+	op, e := g.choose("主节点管理及备份", "0", choice{"nodes", "节点清单管理"}, choice{"status", "节点状态"}, choice{"doctor", "节点诊断"}, choice{"upgrade", "先试点一台，再逐台升级，出错即停"}, choice{"storage", "异地备份（Cloudflare R2）"}, choice{"export", "离线聚合导出"}, choice{"restore", "恢复到指定节点"}, choice{"audit", "节点漂移巡检"}, choice{"rollout", "核心灰度升级"}, choice{"relink", "预览或更新中转地址"}, choice{"render", "本机离线渲染四端配置"}, choice{"0", "返回"})
 	if e != nil {
 		return nil, e
 	}
@@ -44,6 +45,43 @@ func fleetMenu(g guide) ([]string, error) {
 		}
 	}
 	switch op {
+	case "audit":
+		ask("baseline", "期望基线文件（留空仅检查安全项）")
+		ask("nodes", "节点别名（逗号分隔，留空全部）")
+	case "rollout":
+		core, err := g.choose("核心灰度升级", "0", choice{"xray", "Xray"}, choice{"realm", "Realm"}, choice{"snell", "Snell"}, choice{"nowhere", "Nowhere"}, choice{"0", "返回"})
+		if err != nil || core == "0" {
+			return nil, err
+		}
+		args = []string{"upgrade", "--core", core, "--canary"}
+		ask("version", "目标版本（含版本号）")
+		ask("canary-node", "首台节点别名（留空使用第一台）")
+		if e != nil {
+			return nil, e
+		}
+		ok, err := g.confirm("先试点一台，验证通过后逐台升级？选择否仅预检。", false)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			args = append(args, "--dry-run")
+		}
+	case "relink":
+		ask("node", "节点名称")
+		ask("new-ip", "目标新公网 IP")
+		if e != nil {
+			return nil, e
+		}
+		ok, err := g.confirm("同步上游 Realm 并重导四端配置？选择否仅预览。", false)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			args = append(args, "--apply", "--re-export")
+		}
+	case "render":
+		args = append(args, "--all")
+		ask("out", "新的输出路径")
 	case "add", "edit", "remove", "objects", "restore":
 		ask("node", "节点名称")
 	case "backup":
@@ -93,18 +131,35 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 		}
 		args = a
 		opts.AssumeYes = true
+		var code int
+		switch args[0] {
+		case "audit":
+			code = fleetOps(args, g.out, opts)
+		case "relink":
+			code = relinkCommand(args[1:], g.out, opts)
+		case "render":
+			code = renderCommand(args[1:], g.out)
+		case "upgrade":
+			if slices.Contains(args, "--core") {
+				code = fleetOps(args, g.out, opts)
+			} else {
+				break
+			}
+		}
+		if code != 0 {
+			return fmt.Errorf("%s (%d)", g.loc.T("请检查巡检或操作结果"), code)
+		}
+		if args[0] == "audit" || args[0] == "relink" || args[0] == "render" || slices.Contains(args, "--core") {
+			return nil
+		}
 	}
 	if len(args) == 0 {
 		return errors.New("adam fleet list|add|edit|remove|status|doctor|upgrade|backup|objects|download|restore|schedule|export")
 	}
 	op := args[0]
-	base, e := os.UserConfigDir()
-	if e != nil {
-		return e
-	}
 	fs := flag.NewFlagSet("fleet", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	inv := fs.String("inventory", filepath.Join(base, "adam", "fleet.json"), "inventory")
+	inv := fs.String("inventory", inventoryPath(), "inventory")
 	var n fleet.Node
 	fs.StringVar(&n.Name, "node", "", "name")
 	fs.StringVar(&n.Host, "host", "", "host")
@@ -117,10 +172,14 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 	cfg := fs.String("config", "", "R2 file")
 	obj := fs.String("object", "", "object")
 	out := fs.String("out", "", "output")
+	relink := fs.Bool("relink", false, "update upstream rules after restore")
 	ip := fs.String("new-ip", "", "destination IP")
 	hour := fs.Int("hour", 3, "hour")
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return errors.New("invalid fleet options")
+	}
+	if *relink && (op != "restore" || *ip == "" || n.Name == "") {
+		return errors.New("relink requires restore, node and new IP")
 	}
 	if *only && op != "upgrade" {
 		return errors.New("--canary-only requires upgrade")
@@ -202,11 +261,14 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 				continue
 			}
 			var key string
+			stage := "archive"
 			e = privateArchive(func(w io.Writer) error { return fleet.Stream(v, nil, w, "fleet", "pack") }, func(f *os.File) error {
 				var err error
+				stage = "upload"
 				key, err = s.Upload(v.Name, f)
 				return err
 			})
+			_ = events.Emit(context.Background(), events.Event{NodeID: v.Name, Type: events.EventR2BackupFail, Severity: events.Critical, Fingerprint: "r2", Recovery: e == nil, Meta: map[string]string{"alias": v.Name, "stage": stage}})
 			if e != nil {
 				return e
 			}
@@ -239,7 +301,17 @@ func fleetCommand(g guide, opts cliOpts, args []string) error {
 			if *ip != "" {
 				cmd = append(cmd, "--new-ip", *ip)
 			}
-			return fleet.Stream(ns[0], data, io.Discard, cmd...)
+			target := ns[0]
+			if *ip != "" {
+				target.Host = *ip
+			}
+			if err := fleet.Stream(target, data, io.Discard, cmd...); err != nil {
+				return err
+			}
+			if *ip != "" {
+				return afterRestore(g, opts, *inv, n.Name, *ip, *relink)
+			}
+			return nil
 		})
 	}
 	return nil

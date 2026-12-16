@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	events "github.com/siyep/nowhere-/core/internal/notify"
 	"time"
 
 	"github.com/siyep/nowhere-/core/internal/cert"
@@ -119,13 +120,16 @@ func (m Manager) Daily(ctx context.Context) error {
 		m.log(ctx, "[daily] Xray reconciliation: "+err.Error())
 	}
 	if hasComponent(Component{Name: "nowhere", Unit: "nowhere", binary: "/usr/local/bin/nowhere"}) {
-		if err := acme.RenewPortalIfDue(ctx, m.Control); err != nil {
+		err := acme.RenewPortalIfDue(ctx, m.Control)
+		_ = events.Emit(ctx, events.Event{Type: events.EventCertRenewFail, Severity: events.Critical, Fingerprint: "acme:portal", Recovery: err == nil})
+		if err != nil {
 			m.log(ctx, "[daily] Nowhere certificate renewal: "+err.Error())
 		}
 		if err := cert.SyncNowhere(ctx, "/etc/nowhere", m.Control); err != nil {
 			m.log(ctx, "[daily] Nowhere certificate sync: "+err.Error())
 		}
 	}
+	emitCertificateAlerts(ctx, cert.ManagedStatus("", "/etc/nowhere", time.Now()), events.Emit)
 	if err := CheckCertificates(ctx, m.Output, ""); err != nil {
 		m.log(ctx, "[daily] Certificate checks: "+err.Error())
 	}
@@ -157,4 +161,12 @@ func (m Manager) Daily(ctx context.Context) error {
 		m.refreshPin(ctx, notifier, c, oldPin)
 	}
 	return nil
+}
+
+func emitCertificateAlerts(ctx context.Context, rows []cert.CertStatus, emit func(context.Context, events.Event) error) {
+	for _, row := range rows {
+		if row.TLSMode == "2" && row.Domain != "" {
+			_ = emit(ctx, events.Event{Type: events.EventCertExpiring, Severity: events.Warning, Fingerprint: "acme:" + row.Domain, Recovery: row.RuntimeDays >= 14})
+		}
+	}
 }

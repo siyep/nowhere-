@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,7 +95,7 @@ func Install(ctx context.Context, control service.Controller, tag string, reinst
 	if err := syncPorts(ctx); err != nil {
 		return release.Tag, err
 	}
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(binary)
 }
 
 func Config() ([]byte, error) {

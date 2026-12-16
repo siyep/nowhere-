@@ -81,3 +81,37 @@ func TestMemoryPermissions(t *testing.T) {
 		t.Fatal(issues)
 	}
 }
+
+func TestAuditPrivateFiles(t *testing.T) {
+	root := t.TempDir()
+	rooted := func(path string) string { return filepath.Join(root, path) }
+	for _, p := range []string{"/etc/adam/notify.json", "/var/lib/adam/notify-state.json", "/var/lib/adam/integrity.json", "/etc/adam/snell.sha256", "/etc/adam/fleet-baseline.json"} {
+		if err := os.MkdirAll(filepath.Dir(rooted(p)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(rooted(p), nil, 0400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := permissionIssues(rooted, "systemd"); len(got) != 5 {
+		t.Fatal(got)
+	}
+}
+
+func TestSmokeSSHPort(t *testing.T) {
+	for _, c := range []struct {
+		ports []int
+		conn  string
+		want  int
+	}{
+		{[]int{60000, 62000}, "a b c 60000", 62000},
+		{[]int{22, 60000}, "a b c 60000", 22},
+		{[]int{60000}, "a b c 22", 60000},
+		{nil, "a b c 60222", 60222},
+		{nil, "a b c 99999", 0},
+	} {
+		if p := smokeSSHPort(c.ports, c.conn); p != c.want {
+			t.Fatal(c, p)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/siyep/nowhere-/core/internal/corepin"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -225,7 +226,7 @@ func installLocked(ctx context.Context, control service.Controller, tag string, 
 		}
 		return "", err
 	}
-	return tag, syncPorts(ctx)
+	return tag, errors.Join(syncPorts(ctx), integrity.UpdateBinaryDigest(Binary))
 }
 
 type UpdateUI struct {
@@ -300,7 +301,7 @@ func updateLocked(ctx context.Context, control service.Controller, channel strin
 	if err := upgrade(ctx, control, candidate, newTag); err != nil {
 		return "", err
 	}
-	return newTag, nil
+	return newTag, integrity.UpdateBinaryDigest(Binary)
 }
 
 func supportedTag(tag string) (netdl.Version, error) {

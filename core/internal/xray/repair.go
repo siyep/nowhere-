@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/notify"
 	"os"
 	"os/exec"
 	"os/user"
@@ -121,7 +122,9 @@ func Daily(ctx context.Context, ctl service.Controller) error {
 			continue
 		}
 		seen[chain] = true
-		if err := acme.RenewDomain(ctx, ctl, method, domain, chain, key); err != nil {
+		err := acme.RenewDomain(ctx, ctl, method, domain, chain, key)
+		_ = notify.Emit(ctx, notify.Event{Type: notify.EventCertRenewFail, Severity: notify.Critical, Fingerprint: "acme:" + domain, Recovery: err == nil})
+		if err != nil {
 			renewalErrors = errors.Join(renewalErrors, fmt.Errorf("renew Xray certificate for %s: %w", domain, err))
 		}
 	}
