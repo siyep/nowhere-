@@ -136,7 +136,7 @@ func fleetOps(args []string, out io.Writer, opts cliOpts) int {
 	x := remoteNodes(ns)
 	if args[0] == "audit" {
 		var b fleetops.ExpectedBaseline
-		if base != "" && fleet.ReadPrivate(base, &b) != nil {
+		if base != "" && (fleet.ReadPrivate(base, &b) != nil || !b.Valid()) {
 			return 2
 		}
 		d := fleetops.Audit(x, names, b)
@@ -174,7 +174,10 @@ func fleetOps(args []string, out io.Writer, opts cliOpts) int {
 	report := fleetops.Canary(x, names, o)
 	for _, s := range report.Steps {
 		if s.Status == "rollback_failed" || *alerts && s.Status == "rolled_back" {
-			_ = notify.Emit(context.Background(), notify.Event{Type: "canary", NodeID: s.Node, Fingerprint: o.Core + ":" + s.Status, Severity: notify.Critical})
+			c, err := notify.Load(notify.ConfigPath)
+			if err != nil || notify.Dispatch(context.Background(), c, notify.StatePath, notify.HTTP{}, notify.Event{Type: "canary", NodeID: s.Node, Fingerprint: o.Core + ":" + s.Status, Severity: notify.Critical}) != nil {
+				report.AlertFailed = true
+			}
 		}
 	}
 	return output(out, report, report.Code)

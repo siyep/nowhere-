@@ -1,6 +1,7 @@
 package fleetops
 
 import (
+	"github.com/siyep/nowhere-/core/internal/netdl"
 	"slices"
 	"strings"
 )
@@ -10,6 +11,16 @@ type ExpectedBaseline struct {
 	Zram     *bool             `json:"zram"`
 	RealmUDP int               `json:"realm_udp_timeout"`
 }
+
+func (b ExpectedBaseline) Valid() bool {
+	for k, v := range b.Versions {
+		if _, err := netdl.ParseVersion(v); err != nil || !ValidCore(k) {
+			return false
+		}
+	}
+	return b.RealmUDP >= 0
+}
+
 type NodeSnapshot struct {
 	Schema      int               `json:"schema_version"`
 	Versions    map[string]string `json:"versions"`

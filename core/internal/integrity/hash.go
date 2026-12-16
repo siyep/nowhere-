@@ -66,12 +66,19 @@ func VerifyChecksumFile(path, listing string) error {
 	}
 	return nil
 }
-func SnellLock() string {
+func SnellLock() (string, error) {
 	const p = "/etc/adam/snell.sha256"
 	st, e := os.Lstat(p)
-	if e != nil || st.Mode() != 0600 || st.Size() > 128 {
-		return ""
+	if os.IsNotExist(e) {
+		return "", nil
 	}
-	b, _ := os.ReadFile(p)
-	return strings.TrimSpace(string(b))
+	if e != nil || st.Mode() != 0600 || st.Size() > 128 {
+		return "", mismatch
+	}
+	b, err := os.ReadFile(p)
+	sum := strings.TrimSpace(string(b))
+	if _, bad := hex.DecodeString(sum); err != nil || bad != nil || len(sum) != 64 {
+		return "", mismatch
+	}
+	return sum, nil
 }

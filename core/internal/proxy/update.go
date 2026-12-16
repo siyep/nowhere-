@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"runtime"
 	"strings"
@@ -164,7 +165,7 @@ func (p proxyRelease) update(ctx context.Context, control service.Controller, sp
 	if err := service.UpgradeBinary(p.binary, candidate, p.backup, restart, health); err != nil {
 		return "", err
 	}
-	return release.Tag, nil
+	return release.Tag, integrity.UpdateBinaryDigest(p.binary)
 }
 
 func (p proxyRelease) version(ctx context.Context, path string) (netdl.Version, error) {

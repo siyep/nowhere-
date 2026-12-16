@@ -29,7 +29,11 @@ func Relink(ctx context.Context, ctl service.Controller, a topology.RealmUpdateA
 		if v["RULE_RHOST"] != a.OldHost || v["RULE_RPORT"] != strconv.Itoa(a.TargetPort) || (v["RULE_SEND_PROXY"] == "1") != a.SendProxy || v["RULE_ENABLED"] != "1" {
 			return errors.New("relay baseline changed")
 		}
-		_, e = applyChanges(ctx, ctl, []Change{{Action: "edit", ID: r.ID, Fields: map[string]string{"RULE_RHOST": a.TargetHost}}}, nil, nil)
+		ids, e := applyChanges(ctx, ctl, []Change{{Action: "edit", ID: r.ID, Fields: map[string]string{"RULE_RHOST": a.TargetHost}}}, nil, nil)
+		if e != nil && len(ids) > 0 {
+			_, undo := applyChanges(context.WithoutCancel(ctx), ctl, []Change{{Action: "edit", ID: r.ID, Fields: map[string]string{"RULE_RHOST": a.OldHost}}}, nil, nil)
+			return errors.Join(e, undo)
+		}
 		return e
 	}
 	return errors.New("unknown relay")

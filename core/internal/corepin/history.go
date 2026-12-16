@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -67,15 +68,33 @@ func Check(data []byte, want string) error {
 func Verify(ctx context.Context, name, path string) error {
 	want, strict := Digest(ctx)
 	if name == "snell" && want == "" {
-		want = integrity.SnellLock()
+		var err error
+		want, err = integrity.SnellLock()
+		if err != nil {
+			return err
+		}
 		if strict && want == "" {
 			return errors.New("trusted Snell SHA-256 required")
 		}
 	}
-	if want == "" {
-		return nil
+	if want != "" {
+		return integrity.VerifyChecksumFile(path, want)
 	}
-	return integrity.VerifyChecksumFile(path, want)
+	if strict {
+		// The archive has already passed its published checksum. Remember
+		// the extracted ELF before its version probe and recheck at activation.
+		policy := ctx.Value(policyKey{}).(*downloadPolicy)
+		if sum, ok := policy.verified.Load(path); ok {
+			return integrity.VerifyChecksumFile(path, sum.(string))
+		}
+		sum, e := integrity.Hash(path)
+		if e != nil {
+			return e
+		}
+		saved, _ := policy.verified.LoadOrStore(path, string(sum))
+		return integrity.VerifyChecksumFile(path, saved.(string))
+	}
+	return nil
 }
 func copyTree(src, dst string) error {
 	st, e := os.Lstat(src)
@@ -158,6 +177,13 @@ func (p Layout) capture(prefix string) (string, error) {
 			return "", e
 		}
 	}
+	digest, e := integrity.Hash(tmp + "/0")
+	if e != nil {
+		return "", e
+	}
+	if e = config.WriteAtomic(tmp+"/sha256", []byte(digest), 0600); e != nil {
+		return "", e
+	}
 	if e = config.WriteAtomic(tmp+"/pin", []byte(p.Tag()), 0600); e != nil {
 		return "", e
 	}
@@ -199,6 +225,14 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 		return errors.New("snapshot not found")
 	}
 	dir := dirs[index-1]
+	sum, err := os.ReadFile(dir + "/sha256")
+	if err == nil {
+		if err = integrity.VerifyChecksumFile(dir+"/0", string(sum)); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	tag, e := os.ReadFile(dir + "/pin")
 	if e != nil {
 		return e
@@ -275,13 +309,20 @@ func (p Layout) Restore(index int, stop, repair func() error) error {
 }
 
 type policyKey struct{}
+type downloadPolicy struct {
+	sha      string
+	verified sync.Map
+}
 
 func Strict(ctx context.Context, sha string) context.Context {
-	return context.WithValue(ctx, policyKey{}, sha)
+	return context.WithValue(ctx, policyKey{}, &downloadPolicy{sha: sha})
 }
 func Digest(ctx context.Context) (string, bool) {
-	v, ok := ctx.Value(policyKey{}).(string)
-	return v, ok
+	v, ok := ctx.Value(policyKey{}).(*downloadPolicy)
+	if !ok {
+		return "", false
+	}
+	return v.sha, true
 }
 
 // Cores without a config-test verb are started briefly in a fresh network

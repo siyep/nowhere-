@@ -156,7 +156,11 @@ func coreCommand(g guide, opts cliOpts, args []string) error {
 }
 func installCore(ctx context.Context, ctl service.Controller, exe, name, tag, sha, host string) error {
 	if name == "snell" && sha == "" {
-		sha = integrity.SnellLock()
+		var err error
+		sha, err = integrity.SnellLock()
+		if err != nil {
+			return err
+		}
 	}
 	ctx = corepin.Strict(ctx, sha)
 	var version string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/siyep/nowhere-/core/internal/integrity"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -178,7 +179,13 @@ func install(ctx context.Context, source, dir, tag string, skipCurrent bool) err
 		if err := smoke(ctx, destination, tag); err != nil {
 			return err
 		}
-		return Shortcuts(destination)
+		if err := Shortcuts(destination); err != nil {
+			return err
+		}
+		if destination == "/usr/local/bin/adam-core" {
+			return integrity.UpdateBinaryDigest(destination)
+		}
+		return nil
 	})
 }
 

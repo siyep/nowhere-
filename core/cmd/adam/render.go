@@ -34,6 +34,10 @@ func renderCommand(args []string, out io.Writer) int {
 	if o.Client != "" && topology.Registry[o.Client] == nil {
 		return 2
 	}
+	root := os.Getenv("ADAM_ROOT_PREFIX")
+	if root == "" {
+		root = "/"
+	} // Suppress legacy online public-IP discovery.
 	t := topology.TopologyIR{Nodes: topology.Nodes{{Name: "local"}}}
 	if *fragments != "" {
 		ns, e := fleet.Load(*inv)
@@ -61,7 +65,7 @@ func renderCommand(args []string, out io.Writer) int {
 					return 1
 				}
 			} else {
-				s, e := clientexport.RenderVia(ctx, format, os.Getenv("ADAM_ROOT_PREFIX"), strings.TrimSuffix(CoreVersion, "-core"), *relay, nil)
+				s, e := clientexport.RenderVia(ctx, format, root, strings.TrimSuffix(CoreVersion, "-core"), *relay, nil)
 				if e != nil {
 					return 2
 				}

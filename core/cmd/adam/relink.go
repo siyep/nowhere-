@@ -85,6 +85,23 @@ func relinkCommand(args []string, out io.Writer, opts cliOpts) int {
 			return 2
 		}
 	}
+	// Check the actual destination before trusting a relay protocol label.
+	for _, a := range actions {
+		if !a.SendProxy {
+			continue
+		}
+		i := ns.Find(*node)
+		dest := ns[i]
+		dest.Host = *ip
+		raw, err := fleet.SSH(dest, nil, "export", "--format", "surge", "--raw")
+		if err != nil {
+			return 1
+		}
+		if t.Nodes[i].Add("surge", raw) != nil || t.ValidateRelayInvariants() != nil {
+			return 2
+		}
+		break
+	}
 	send := func(a topology.RealmUpdateAction) error {
 		data, _ := json.Marshal(a)
 		_, e := fleet.SSH(ns[ns.Find(a.From)], data, "--yes", "fleet", "_relink")

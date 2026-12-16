@@ -48,3 +48,17 @@ func TestAbort(t *testing.T) {
 		}
 	}
 }
+
+func TestCanaryPreflightAndPreview(t *testing.T) {
+	for _, test := range []struct {
+		pre    int
+		status string
+		code   int
+	}{{0, "planned", 0}, {1, "preflight_failed", 1}} {
+		f := &fake{probe: test.pre}
+		r := Canary(f, []string{"b", "a"}, CanaryOptions{First: "a", Only: true, DryRun: true, Core: "realm", Version: "v2.9.7"})
+		if r.Code != test.code || r.Steps[0].Status != test.status || !slices.Equal(f.calls, []string{"a:smoke"}) {
+			t.Fatal(r, f.calls)
+		}
+	}
+}

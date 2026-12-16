@@ -18,8 +18,9 @@ type Step struct {
 	Status string `json:"status"`
 }
 type CanaryReport struct {
-	Steps []Step `json:"steps"`
-	Code  int    `json:"exit_code"`
+	AlertFailed bool   `json:"alert_failed,omitempty"`
+	Steps       []Step `json:"steps"`
+	Code        int    `json:"exit_code"`
 }
 
 func (s NodeSnapshot) healthy(k, v string) bool {
