@@ -17,7 +17,7 @@ func (g guide) snellDNS(defaultDNS string) (string, error) {
 	if defaultDNS != "" {
 		fmt.Fprintf(g.out, g.loc.T("回车沿用上游 DNS：%s")+"\n", defaultDNS)
 	}
-	return g.field("自定义上游 DNS（逗号分隔 IP，回车沿用默认值，- 或 none 使用系统解析）", "", snell.ValidDNSServers, "DNS 服务器必须是非回环 IP，不支持 IPv6 区域标识")
+	return g.field("自定义上游 DNS（逗号分隔 IP，回车沿用默认值，- 或 none 使用系统解析）", "", snell.ValidDNSServers, "DNS 服务器必须是非回环单播 IP，不接受未指定地址或 IPv6 区域标识")
 }
 
 func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[string]string) error {

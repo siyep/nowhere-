@@ -176,6 +176,7 @@ func ValidListenHost(raw string) bool {
 }
 
 func ValidDNSServers(raw string) bool {
+	raw = strings.TrimSpace(raw)
 	if raw == "" || clearDNS(raw) {
 		return true
 	}
@@ -185,16 +186,22 @@ func ValidDNSServers(raw string) bool {
 
 func normalizeDNSServers(raw string) (string, error) {
 	var addrs []string
+	seen := make(map[netip.Addr]bool)
 	for part := range strings.SplitSeq(raw, ",") {
 		item := strings.TrimSpace(part)
 		if item == "" {
 			continue
 		}
 		addr, err := netip.ParseAddr(item)
-		if err != nil || addr.Zone() != "" || addr.Unmap().IsLoopback() {
+		zone := addr.Zone()
+		addr = addr.Unmap()
+		if err != nil || zone != "" || addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast() {
 			return "", fmt.Errorf("invalid Snell DNS server %q", item)
 		}
-		addrs = append(addrs, addr.String())
+		if !seen[addr] {
+			seen[addr] = true
+			addrs = append(addrs, addr.String())
+		}
 	}
 	if len(addrs) == 0 {
 		return "", fmt.Errorf("Snell DNS servers cannot be empty")
@@ -247,6 +254,7 @@ func formatListenForHost(host string, port int) (string, error) {
 }
 
 func encodeConfig(path string, next Config) ([]byte, error) {
+	next.DNSServers = strings.TrimSpace(next.DNSServers)
 	fields, err := config.ReadINI(path)
 	if os.IsNotExist(err) {
 		fields = make(map[string]string)

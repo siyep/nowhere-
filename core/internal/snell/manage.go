@@ -320,7 +320,7 @@ func configureLocked(ctx context.Context, control service.Controller, action str
 		}
 	case "add":
 		file := extraPath(next.Port)
-		next.DNSServers = defaultValue(next.DNSServers, old[0].DNSServers)
+		next.DNSServers = defaultValue(strings.TrimSpace(next.DNSServers), old[0].DNSServers)
 		cfg, err := encodeConfig(file, next)
 		if err != nil {
 			return 0, err

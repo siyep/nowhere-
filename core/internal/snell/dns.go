@@ -27,7 +27,8 @@ func stubDNS(resolv string) string {
 		if err != nil {
 			continue
 		}
-		if addr.Unmap().IsLoopback() {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsUnspecified() {
 			return "8.8.8.8, 1.1.1.1"
 		}
 		break
@@ -36,6 +37,7 @@ func stubDNS(resolv string) string {
 }
 
 func clearDNS(raw string) bool {
+	raw = strings.TrimSpace(raw)
 	return raw == "-" || strings.EqualFold(raw, "none")
 }
 
@@ -53,12 +55,22 @@ func usesSystemDNS(raw []byte) bool {
 }
 
 func promoteConfig(raw []byte, primary, extra string) ([]byte, error) {
-	if extra != "" || primary == "" || usesSystemDNS(raw) {
+	if usesSystemDNS(raw) {
+		// The opt-out marker only applies to secondary listeners.
+		var buf bytes.Buffer
+		for line := range bytes.Lines(raw) {
+			if string(bytes.TrimSpace(line)) != systemDNS {
+				buf.Write(line)
+			}
+		}
+		return buf.Bytes(), nil
+	}
+	if extra != "" || primary == "" {
 		return raw, nil
 	}
 	dns, err := normalizeDNSServers(primary)
 	if err != nil {
 		return nil, err
 	}
-	return append(raw, "\ndns = "+dns+"\n"...), nil
+	return append(bytes.TrimRight(raw, "\r\n"), "\ndns = "+dns+"\n"...), nil
 }
