@@ -13,6 +13,13 @@ import (
 
 const snellConfigPath = "/etc/snell/snell-server.conf"
 
+func (g guide) snellDNS(defaultDNS string) (string, error) {
+	if defaultDNS != "" {
+		fmt.Fprintf(g.out, g.loc.T("回车沿用上游 DNS：%s")+"\n", defaultDNS)
+	}
+	return g.field("自定义上游 DNS（逗号分隔 IP，回车沿用默认值，- 或 none 使用系统解析）", "", snell.ValidDNSServers, "DNS 服务器必须是非回环 IP，不支持 IPv6 区域标识")
+}
+
 func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[string]string) error {
 	g := guide{s.out, s.ui, s.loc}
 	settings, err := snell.Settings()
@@ -33,6 +40,9 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 	}
 	if prior.Port != 0 && prior.PSK != "" {
 		fmt.Fprintf(s.out, s.loc.T("检测到已有 Snell 配置（端口 %d）")+"\n", prior.Port)
+		if prior.DNSServers != "" {
+			fmt.Fprintln(g.out, "dns =", prior.DNSServers)
+		}
 		keep, err = g.confirm("保留现有端口和 PSK？（选 n 重新配置）", true)
 		if err != nil {
 			return err
@@ -107,8 +117,11 @@ func (s snellCLI) guidedSnell(ctx context.Context, cfg *snell.Config, state map[
 		if err != nil {
 			return err
 		}
-		cfg.DNSServers, err = g.field("自定义上游 DNS 服务器（可选，逗号分隔 IP，回车跳过使用系统默认）", "",
-			func(v string) bool { return v == "" || snell.ValidDNSServers(v) }, "DNS 服务器 IP 格式不合法")
+		defaultDNS := prior.DNSServers
+		if !exists(snellConfigPath) {
+			defaultDNS = snell.InstallDNS()
+		}
+		cfg.DNSServers, err = g.snellDNS(defaultDNS)
 		if err != nil {
 			return err
 		}

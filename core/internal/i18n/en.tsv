@@ -3176,7 +3176,6 @@ REALITY 无需本地证书。请填写源站或转发机的公网地址，分享
 如下载经过另一台 VPS，在该机配置 HAProxy TCP 透传。将 MAIN_IP 换成主机地址，放行转发端口，不要创建第二个 XHTTP 节点。	If download uses another VPS, configure HAProxy TCP passthrough there. Replace MAIN_IP with the main server address and allow the relay port. Do not create another XHTTP node.
 将下载 CDN 的回源地址指向转发机，端口使用下方 bind 值，回源 SNI 使用主机证书域名。	Point the download CDN origin to the relay at the bind port below. Use the main certificate hostname as origin SNI.
 仅双入口 XHTTP 节点可生成转发示例	Relay examples require a two-entry XHTTP node
-DNS 服务器 IP 格式不合法	Invalid DNS server IP format
 Snell 日志级别	Snell log level
 Snell 日志级别已切换为:	Snell log level switched to:
 Snell 日志级别（排障时可临时切 verbose，排查完建议切回 info）	Snell log level (switch to verbose while troubleshooting, back to info afterwards)
@@ -3191,7 +3190,6 @@ true - 输出 tfo=true	true - emit tfo=true
 unsafe-raw 默认仅绑定回环地址 127.0.0.1（如需公网监听请通过 --listen-host 与 --allow-public-unsafe-raw 显式指定）	unsafe-raw binds to loopback 127.0.0.1 by default (for public listening, specify --listen-host and --allow-public-unsafe-raw explicitly)
 verbose - 详细排障日志	verbose - detailed troubleshooting logs
 verbose - 详细排障日志（含 broken pipe 与 DNS 细节）	verbose - detailed troubleshooting logs (incl. broken pipe and DNS details)
-上游 DNS IP（逗号分隔，填 - 清空恢复系统默认）	Upstream DNS IPs (comma-separated; enter - to clear and use the system default)
 主端口 %d · mode=%s	Main port %d · mode=%s
 主端口 %d（snell）	Main port %d (snell)
 修改 DNS 地址族偏好（dns-ip-preference）	Change DNS address-family preference (dns-ip-preference)
@@ -3218,7 +3216,6 @@ verbose - 详细排障日志（含 broken pipe 与 DNS 细节）	verbose - detai
 策略 notify-only - 仅检查并记录提醒，不自动重启升级	Policy notify-only - check and record alerts only, never restart to upgrade
 策略 stable-only - 仅自动升级正式版（跳过测试版自动重启）	Policy stable-only - auto-upgrade stable releases only (skip test-build restarts)
 网卡名称不合法	Invalid interface name
-自定义上游 DNS（可选，逗号分隔 IP，回车跳过）	Custom upstream DNS (optional, comma-separated IPs, Enter to skip)
 选择日志范围	Choose log scope
 选择要修改的监听端口	Choose the listen port to edit
 重新生成随机 PSK（同步轮换 v6 流量指纹）	Regenerate a random PSK (also rotates the v6 traffic fingerprint)
@@ -3242,7 +3239,6 @@ stable - 仅安装和跟随正式版（稳定生产推荐）	stable - install an
 名称不能包含 = , # ; [ ] 引号或控制字符，已使用默认值	Name cannot contain = , # ; [ ] quotes or control characters; using the default
 将 unsafe-raw 限制为仅监听本机回环 127.0.0.1（强烈推荐）？	Restrict unsafe-raw to loopback 127.0.0.1 only (strongly recommended)?
 指定出口网卡 egress-interface（可选，回车跳过使用默认路由）	Egress interface egress-interface (optional, Enter to use the default route)
-自定义上游 DNS 服务器（可选，逗号分隔 IP，回车跳过使用系统默认）	Custom upstream DNS servers (optional, comma-separated IPs, Enter to use the system default)
 官方已发布更高大版本 Snell（不自动跨大版本升级）：	A newer major Snell release is available (no automatic major upgrade):
 检测到 Snell 新版本（当前为仅通知策略，未自动更新）：	New Snell version detected (notify-only policy, not auto-updated):
 注意：Snell 测试版可能存在协议变更，请同步更新 Surge 客户端，目标版本：	Note: Snell test builds may change the protocol; update the Surge client too. Target version:
@@ -3418,3 +3414,6 @@ zram0 已被其他服务或进程占用。	zram0 is in use by another service or
 以当前可信状态建立基线	Create baseline from the current trusted state
 确认当前文件和服务可信并覆盖基线？	Trust the current files and services and overwrite the baseline?
 告警推送设置（事件推送 / notify.json）	Outbound alert settings (events / notify.json)
+回车沿用上游 DNS：%s	Press Enter to use these upstream DNS servers: %s
+自定义上游 DNS（逗号分隔 IP，回车沿用默认值，- 或 none 使用系统解析）	Custom upstream DNS (comma-separated IPs, Enter for default, - or none for system DNS)
+DNS 服务器必须是非回环 IP，不支持 IPv6 区域标识	Use non-loopback DNS IPs without IPv6 zone identifiers

@@ -222,7 +222,7 @@ func (s snellCLI) configure(ctx context.Context, action string, args []string) e
 	listenHost := fs.String("listen-host", "", "listen bind IP(s) or wildcard")
 	mode := fs.String("mode", "", "Snell traffic mode")
 	dns := fs.String("dns", "", "DNS address preference")
-	dnsServers := fs.String("dns-servers", "", "custom upstream DNS IPs (comma-separated, '-' to clear)")
+	dnsServers := fs.String("dns-servers", "", "upstream DNS IPs (comma-separated; - or none for system DNS)")
 	egressIface := fs.String("egress-interface", "", "egress network interface ('-' to clear)")
 	allowPublicRaw := fs.Bool("allow-public-unsafe-raw", false, "allow unsafe-raw on wildcard or public listen address")
 	fs.String("public-host", "", "client-facing host")
@@ -464,8 +464,9 @@ func (s snellCLI) readConfiguration(action string, targetPort *int, cfg *snell.C
 			}
 		}
 		w.choose("dns", "出站 DNS 地址族偏好 dns-ip-preference：", firstValue(prior.DNS, "default"), dns...)
-		w.field("dns-servers", "自定义上游 DNS（可选，逗号分隔 IP，回车跳过）", "",
-			func(v string) bool { return v == "" || snell.ValidDNSServers(v) }, "DNS 服务器 IP 格式不合法")
+		if w.err == nil {
+			w.v["dns-servers"], w.err = g.snellDNS(prior.DNSServers)
+		}
 		w.field("egress-interface", "指定出口网卡 egress-interface（可选，回车跳过）", "",
 			func(v string) bool { return v == "" || snell.ValidEgressInterface(v) }, "网卡名称不合法")
 	} else {
@@ -492,8 +493,8 @@ func (s snellCLI) readConfiguration(action string, targetPort *int, cfg *snell.C
 		} else {
 			*targetPort = rows[0].Port
 		}
-		fmt.Fprintf(s.out, "%s %d · listen=%s · mode=%s · dns-pref=%s\n",
-			s.loc.T("当前状态:"), prior.Port, firstValue(prior.ListenHost, "wildcard"), prior.Mode, prior.DNS)
+		fmt.Fprintf(s.out, "%s %d · listen=%s · mode=%s · dns-pref=%s · dns=%s\n",
+			s.loc.T("当前状态:"), prior.Port, firstValue(prior.ListenHost, "wildcard"), prior.Mode, prior.DNS, firstValue(prior.DNSServers, "—"))
 		selection, err := g.choose("请选择修改项", "0",
 			choice{"port", "修改监听端口"}, choice{"listen", "修改监听地址（默认全网或指定回环/私网 IP）"},
 			choice{"new-key", "重新生成随机 PSK（同步轮换 v6 流量指纹）"}, choice{"key", "自定义 PSK"},
@@ -529,8 +530,9 @@ func (s snellCLI) readConfiguration(action string, targetPort *int, cfg *snell.C
 		case "dns":
 			w.choose("dns", "出站 DNS 地址族偏好 dns-ip-preference：", firstValue(prior.DNS, "default"), dns...)
 		case "dns-servers":
-			w.field("dns-servers", "上游 DNS IP（逗号分隔，填 - 清空恢复系统默认）", prior.DNSServers,
-				func(v string) bool { return v == "-" || strings.EqualFold(v, "none") || snell.ValidDNSServers(v) }, "DNS 服务器 IP 格式不合法")
+			if w.err == nil {
+				w.v["dns-servers"], w.err = g.snellDNS(prior.DNSServers)
+			}
 		case "egress":
 			w.field("egress-interface", "出口网卡名称（填 - 清空恢复默认路由）", prior.EgressInterface,
 				func(v string) bool { return v == "-" || strings.EqualFold(v, "none") || snell.ValidEgressInterface(v) }, "网卡名称不合法")
