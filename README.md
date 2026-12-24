@@ -1,9 +1,9 @@
 [English](/README.md) | [简体中文](/README.zh_CN.md)
 
-# Adam VPS Manager (v9.5)
+# Adam VPS Manager (v9.6)
 
 [![CI — Build, Lint & Test](https://github.com/siyep/nowhere-/actions/workflows/ci.yml/badge.svg)](https://github.com/siyep/nowhere-/actions/workflows/ci.yml)
-[![Release v9.5](https://img.shields.io/badge/release-v9.5-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.5)
+[![Release v9.6](https://img.shields.io/badge/release-v9.6-blue)](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.6)
 
 Adam is a static Go VPS manager for Linux with an interactive menu, CLI subcommands, and declarative `adam apply` profiles. It installs, hardens, and maintains **Nowhere v3.6.1 (NW3)**, **Snell v6**, **Xray (SS2022 / VLESS REALITY / XHTTP / dokodemo-door)**, **Realm**, and **Domain Reverse Proxy (Caddy / Cloudflare Tunnel)** — together with unified certificate/port/service registries, UFW / `firewalld`, Fail2ban, system & network tuning, encrypted backup/restore, alert notifications, multi-client config export, and two-stage self-healing maintenance.
 
@@ -17,7 +17,7 @@ Run `sudo adam uninstall-script` in a terminal or choose **11) Uninstall Adam**.
 
 ## Quick Start & Upgrade
 
-### Install v9.5
+### Install v9.6
 
 Run this command in Bash as `root`. The installer automatically detects your architecture and verifies the bootstrap download against its pinned SHA-256 checksum.
 
@@ -30,13 +30,13 @@ The bootstrap verifies the core's published SHA-256, native ELF header, and embe
 <details>
 <summary>Manual download by architecture</summary>
 
-Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.5](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.5)
+Run the example in a fresh directory. Replace `amd64` with `arm64`, `386`, or `arm` for 64-bit ARM, 32-bit x86, or ARMv7, respectively. [Release v9.6](https://github.com/siyep/nowhere-/releases/tag/nowhereV9.6)
 
 ```sh
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.5/adam-bootstrap-linux-amd64 && \
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.5/adam-bootstrap-linux-amd64.sha256 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.6/adam-bootstrap-linux-amd64 && \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSLO https://github.com/siyep/nowhere-/releases/download/nowhereV9.6/adam-bootstrap-linux-amd64.sha256 && \
 sha256sum -c adam-bootstrap-linux-amd64.sha256 && chmod +x adam-bootstrap-linux-amd64 && \
-sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.5
+sudo ./adam-bootstrap-linux-amd64 --tag nowhereV9.6
 ```
 
 </details>
@@ -51,7 +51,7 @@ sudo adam menu
 
 ### Upgrade from v8.9 / v9.0
 
-On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.5 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
+On an existing v9.0 host, run `sudo adam update-script` to update `adam-core` in place (with automatic rollback backup). On an existing v8.9 host, run `sudo adam update-script`, then `sudo adam menu` — the transition script installs the verified v9.6 Go binary on first use and forwards the command to it. Existing service identities and configuration paths carry over. [ADR-001](docs/adr-single-binary-core.md)
 
 The original v8.9 installer and checksum are available from the previous release. [Release v8.9](https://github.com/siyep/nowhere-/releases/tag/nowhereV8.9)
 
@@ -72,6 +72,10 @@ Use `--non-interactive` or `adam apply <profile.env|--env> [--dry-run]` for auto
 The XanMod kernel is `x86_64` only and cannot be used in container-based virtualization such as LXC or OpenVZ.
 
 ---
+
+## What's New in v9.6
+
+- **Snell DNS stub fallback**: fresh installs whose first valid nameserver is a loopback stub (e.g. `127.0.0.53`) default Snell upstream DNS to `8.8.8.8, 1.1.1.1`; new ports inherit primary DNS, manual DNS is preserved across install/update/repair, and invalid upstreams (loopback/unspecified/multicast) are rejected.
 
 ## What's New in v9.5
 
