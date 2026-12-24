@@ -138,6 +138,7 @@ Fleet 归档加密前上限为 512 MiB。R2 前缀会合并重复斜杠并去掉
 - **Snell v6 加固**：最新版发现改为以官方发布说明结果为起点二次探测，覆盖 `rc1` 与跨 patch 预发布、接受连字符 tag，并区分网络失败与 404，确保能拉到官方最新测试版/正式版。ARMv7 改为明确报错（官方 v6 已砍 `linux-armv7l`）。健康检查改用 `version.txt` 比版本并放宽超时。
 - **Snell 更新安全**：新增 `SNELL_AUTO_UPDATE_POLICY`（`all` / `stable-only` / `notify-only`），向导里 beta 通道自动更新默认关，新大版本与预发布升级改为告警而非静默应用。`unsafe-raw` 默认只监听回环地址，公网监听需显式开启。
 - **Snell 配置**：新增自定义 DNS 上游（`dns`）与 `egress-interface`（含 systemd/OpenRC 能力注入）、`--listen-host`，写配置时清除 legacy `obfs`/`ipv6` 字段，Surge 导出仅 v6+ 写 `mode=`，reuse/TFO 开关，多端口可原地改配，按端口看日志与 `SNELL_LOG_LEVEL`，深度健康检查，下载 SHA-256 改为 append-only 审计日志。
+  - 新装时若 `/etc/resolv.conf` 中首个有效 nameserver 为回环地址（如 `127.0.0.53`），Snell 默认使用 `8.8.8.8, 1.1.1.1`，否则沿用系统解析。可用 `--dns-servers 9.9.9.9,1.1.1.1` 指定上游，填 `-` 或 `none` 使用系统解析。新增端口默认继承主端口 DNS。保留已有设置，不修改系统 DNS 文件。
 - **Nowhere 跟随上游**：上游仍为 `v3.6.1`；分享链接始终显式写 `net=tcp`（UDP 原本已有 `net=udp`），对齐上游分享 URL 说明。
 
 ## v9.1 更新内容

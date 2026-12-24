@@ -176,22 +176,32 @@ func ValidListenHost(raw string) bool {
 }
 
 func ValidDNSServers(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || clearDNS(raw) {
+		return true
+	}
 	_, err := normalizeDNSServers(raw)
 	return err == nil
 }
 
 func normalizeDNSServers(raw string) (string, error) {
 	var addrs []string
+	seen := make(map[netip.Addr]bool)
 	for part := range strings.SplitSeq(raw, ",") {
 		item := strings.TrimSpace(part)
 		if item == "" {
 			continue
 		}
 		addr, err := netip.ParseAddr(item)
-		if err != nil {
+		zone := addr.Zone()
+		addr = addr.Unmap()
+		if err != nil || zone != "" || addr.IsLoopback() || addr.IsUnspecified() || addr.IsMulticast() {
 			return "", fmt.Errorf("invalid Snell DNS server %q", item)
 		}
-		addrs = append(addrs, addr.String())
+		if !seen[addr] {
+			seen[addr] = true
+			addrs = append(addrs, addr.String())
+		}
 	}
 	if len(addrs) == 0 {
 		return "", fmt.Errorf("Snell DNS servers cannot be empty")
@@ -244,11 +254,24 @@ func formatListenForHost(host string, port int) (string, error) {
 }
 
 func encodeConfig(path string, next Config) ([]byte, error) {
+	next.DNSServers = strings.TrimSpace(next.DNSServers)
 	fields, err := config.ReadINI(path)
 	if os.IsNotExist(err) {
 		fields = make(map[string]string)
+		if path == mainConfig && next.DNSServers == "" {
+			next.DNSServers = InstallDNS()
+		}
 	} else if err != nil {
 		return nil, err
+	} else if path != mainConfig && next.DNSServers == "" && fields["dns"] == "" {
+		// Retain a per-port opt-out across unrelated edits and port moves.
+		raw, err := readRegular(path)
+		if err != nil {
+			return nil, err
+		}
+		if usesSystemDNS(raw) {
+			next.DNSServers = "-"
+		}
 	}
 	for _, legacy := range legacyConfigKeys {
 		delete(fields, legacy)
@@ -320,7 +343,7 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 	}
 	fields["dns-ip-preference"] = defaultValue(fields["dns-ip-preference"], "default")
 	if next.DNSServers != "" {
-		if next.DNSServers == "-" || strings.EqualFold(next.DNSServers, "none") {
+		if clearDNS(next.DNSServers) {
 			delete(fields, "dns")
 		} else {
 			normalized, err := normalizeDNSServers(next.DNSServers)
@@ -352,6 +375,9 @@ func encodeConfig(path string, next Config) ([]byte, error) {
 	slices.Sort(keys)
 	var buf strings.Builder
 	buf.WriteString("[snell-server]\n")
+	if path != mainConfig && clearDNS(next.DNSServers) {
+		buf.WriteString(systemDNS + "\n")
+	}
 	for _, key := range keys {
 		fmt.Fprintf(&buf, "%s = %s\n", key, fields[key])
 	}
