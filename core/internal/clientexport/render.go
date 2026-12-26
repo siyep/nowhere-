@@ -183,11 +183,84 @@ func (i inventory) surge(version string) string {
 	}
 	for _, node := range i.xray {
 		n := node.values
-		if n["N_TYPE"] != "ss2022" || !surgeValue(i.host) || !surgeValue(n["N_METHOD"]) || !surgeValue(n["N_PASS"]) {
+		if n["N_TYPE"] == "ss2022" {
+			if !surgeValue(i.host) || !surgeValue(n["N_METHOD"]) || !surgeValue(n["N_PASS"]) {
+				continue
+			}
+			fmt.Fprintf(&out, "%s = ss, %s, %d, encrypt-method=%s, password=%s, udp-relay=true\n",
+				replace.Replace(node.name), i.host, node.port, n["N_METHOD"], n["N_PASS"])
 			continue
 		}
-		fmt.Fprintf(&out, "%s = ss, %s, %d, encrypt-method=%s, password=%s, udp-relay=true\n",
-			replace.Replace(node.name), i.host, node.port, n["N_METHOD"], n["N_PASS"])
+		if line := i.surgeVLESS(node, replace.Replace(node.name)); line != "" {
+			fmt.Fprintln(&out, line)
+		}
 	}
 	return out.String()
+}
+
+func (i inventory) surgeVLESS(node xrayNode, name string) string {
+	n := node.values
+	kind := n["N_TYPE"]
+	host, port, sni := i.host, node.port, n["N_SNI"]
+	reality := kind == "vision" || kind == "xhttp-reality"
+	switch kind {
+	case "vision", "xhttp-reality":
+		if n["N_PBK"] == "" || n["N_SID"] == "" {
+			return ""
+		}
+	case "xhttp-tls", "xhttp-cdn":
+		sni = n["N_DOMAIN"]
+		clientPort := parsePort(n["N_CPORT"])
+		if clientPort == 0 {
+			return ""
+		}
+		if !i.relay {
+			host, port = sni, clientPort
+		}
+	default:
+		return ""
+	}
+	if name == "" || host == "" || port < 1 || port > 65535 || n["N_UUID"] == "" || sni == "" {
+		return ""
+	}
+
+	fields := []string{name + " = vless", host, fmt.Sprint(port), "username=" + n["N_UUID"]}
+	if kind == "vision" {
+		fields = append(fields, "flow=xtls-rprx-vision")
+	}
+	if !reality && (kind != "xhttp-cdn" || n["N_CSEC"] != "none") {
+		fields = append(fields, "tls=true")
+	}
+	fields = append(fields, "sni="+sni)
+	if reality {
+		fields = append(fields, "reality-public-key="+n["N_PBK"], "reality-short-id="+n["N_SID"])
+	}
+	if kind != "vision" {
+		if n["N_PATH"] == "" {
+			return ""
+		}
+		fields = append(fields, "xhttp=true", "xhttp-path="+n["N_PATH"])
+		if padding := n["N_XPAD"]; padding != "" {
+			fields = append(fields, "xhttp-padding-bytes="+padding)
+		}
+	}
+	if enc := n["N_ENC"]; enc != "" && enc != "none" {
+		fields = append(fields, "encryption="+enc)
+	}
+	if pqv := n["N_PQV"]; reality && pqv != "" {
+		fields = append(fields, "reality-mldsa65-verify="+pqv)
+	}
+	if fp := n["N_FP"]; fp != "" {
+		switch fp {
+		case "randomized", "edge", "ios":
+			fp = "chrome"
+		}
+		fields = append(fields, "client-fingerprint="+fp)
+	}
+	for _, field := range fields {
+		if !surgeValue(field) {
+			return ""
+		}
+	}
+	return strings.Join(fields, ", ")
 }
